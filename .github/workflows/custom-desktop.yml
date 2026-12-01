@@ -34,7 +34,7 @@ jobs:
         run: ./gradlew :desktop:test
 
       - name: Package .deb
-        run: ./gradlew :desktop:packageDebUser
+        run: ./gradlew :desktop:packageDebUser --no-configuration-cache # the task's doLast captures script members
 
       - name: Verify the package installs with its dependencies
         run: |
