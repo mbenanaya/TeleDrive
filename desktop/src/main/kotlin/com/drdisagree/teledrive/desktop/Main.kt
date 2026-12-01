@@ -5,9 +5,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPlacement
+import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import coil3.ImageLoader
@@ -31,6 +34,7 @@ import com.drdisagree.teledrive.desktop.resources.app_icon
 import com.drdisagree.teledrive.desktop.ui.FullscreenController
 import com.drdisagree.teledrive.desktop.ui.LocalFullscreenController
 import com.drdisagree.teledrive.desktop.ui.ProvideDesktopPlatformActions
+import com.drdisagree.teledrive.desktop.window.WindowStateStore
 import com.drdisagree.teledrive.desktop.window.WindowsTitleBar
 import com.drdisagree.teledrive.domain.model.AppTheme
 import com.drdisagree.teledrive.core.logging.DebugLogController
@@ -43,12 +47,16 @@ import com.drdisagree.teledrive.presentation.TeleDriveApp
 import com.drdisagree.teledrive.presentation.theme.systemDarkTheme
 import com.drdisagree.teledrive.resources.Res as SharedRes
 import com.drdisagree.teledrive.resources.app_name
+import com.sun.jna.Platform
 import java.awt.Dimension
 import javax.swing.JOptionPane
+import javax.swing.UIManager
 import kotlin.system.exitProcess
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -59,7 +67,19 @@ import org.jetbrains.compose.resources.stringResource
 import org.koin.core.context.startKoin
 import org.koin.java.KoinJavaComponent.getKoin
 
+/**
+ * Native dialogs (file pickers, message boxes) default to a light theme unless the
+ * toolkit is told to follow the OS. These must be set before AWT/Swing initializes.
+ */
+private fun applyNativeAppearance() {
+    if (Platform.isMac()) {
+        System.setProperty("apple.awt.application.appearance", "system")
+    }
+    runCatching { UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName()) }
+}
+
 fun main() {
+    applyNativeAppearance()
     SafeLog.verbose = true
     startKoin {
         modules(desktopModule)
@@ -84,7 +104,27 @@ fun main() {
         runCatching { getKoin().get<TrashRepository>().repairTrashTree() }
     }
     application {
-        val windowState = rememberWindowState(width = 1200.dp, height = 800.dp)
+        val windowStore = remember { WindowStateStore(storagePaths.filesDir) }
+        val savedWindow = remember { windowStore.load() }
+        val windowState = rememberWindowState(
+            placement = if (savedWindow?.maximized == true) {
+                WindowPlacement.Maximized
+            } else {
+                WindowPlacement.Floating
+            },
+            position = savedWindow?.position ?: WindowPosition.PlatformDefault,
+            size = savedWindow?.size ?: DpSize(1200.dp, 800.dp)
+        )
+        LaunchedEffect(windowState) {
+            snapshotFlow {
+                Triple(windowState.placement, windowState.position, windowState.size)
+            }.collectLatest {
+                windowStore.record(windowState)
+                // Moving or resizing fires many updates; write once the window settles.
+                delay(WINDOW_SAVE_DELAY_MS)
+                windowStore.save()
+            }
+        }
         val fullscreenController = remember {
             FullscreenController(
                 isFullscreen = { windowState.placement == WindowPlacement.Fullscreen },
@@ -99,7 +139,11 @@ fun main() {
             )
         }
         Window(
-            onCloseRequest = ::exitApplication,
+            onCloseRequest = {
+                windowStore.record(windowState)
+                windowStore.save()
+                exitApplication()
+            },
             title = stringResource(SharedRes.string.app_name),
             icon = painterResource(Res.drawable.app_icon),
             state = windowState
@@ -142,3 +186,4 @@ fun main() {
 
 private const val MIN_WINDOW_WIDTH = 480
 private const val MIN_WINDOW_HEIGHT = 600
+private const val WINDOW_SAVE_DELAY_MS = 500L

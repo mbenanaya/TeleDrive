@@ -9,3 +9,5 @@ build/
 .cxx
 local.properties
 .kotlin
+# VS Code Kotlin/Java extension build output
+/*/bin/

@@ -38,6 +38,7 @@ import com.drdisagree.teledrive.resources.Res
 import com.drdisagree.teledrive.resources.ic_launcher
 import org.jetbrains.compose.resources.painterResource
 import org.koin.compose.koinInject
+import com.sun.jna.Platform
 import java.awt.Desktop
 import java.awt.FileDialog
 import java.awt.Frame
@@ -56,17 +57,7 @@ fun ProvideDesktopPlatformActions(content: @Composable () -> Unit) {
     }
     val folderPicker = remember {
         FolderPicker { onPicked ->
-            thread {
-                val chooser = JFileChooser().apply {
-                    fileSelectionMode = JFileChooser.DIRECTORIES_ONLY
-                }
-                val result = if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
-                    PickResult.Picked(chooser.selectedFile.absolutePath)
-                } else {
-                    PickResult.Canceled
-                }
-                onPicked(result)
-            }
+            thread { onPicked(pickFolder()) }
         }
     }
     val filePicker = remember {
@@ -149,4 +140,56 @@ fun ProvideDesktopPlatformActions(content: @Composable () -> Unit) {
         LocalPlatformCapabilities provides capabilities,
         content = content
     )
+}
+
+/**
+ * macOS has no native directory panel in AWT, but Cocoa's open panel can be switched to
+ * directory mode; that keeps the picker native (and themed) instead of falling back to
+ * Swing's own chooser. Elsewhere JFileChooser follows the system look and feel.
+ */
+private fun pickFolder(): PickResult {
+    if (Platform.isMac()) {
+        System.setProperty("apple.awt.fileDialogForDirectories", "true")
+        try {
+            val dialog = FileDialog(null as Frame?, "", FileDialog.LOAD)
+            dialog.isVisible = true
+            val directory = dialog.directory ?: return PickResult.Canceled
+            val file = dialog.file ?: return PickResult.Canceled
+            return PickResult.Picked(File(directory, file).absolutePath)
+        } finally {
+            System.setProperty("apple.awt.fileDialogForDirectories", "false")
+        }
+    }
+    if (Platform.isLinux()) linuxNativeFolderPick()?.let { return it }
+    val chooser = JFileChooser().apply {
+        fileSelectionMode = JFileChooser.DIRECTORIES_ONLY
+    }
+    return if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
+        PickResult.Picked(chooser.selectedFile.absolutePath)
+    } else {
+        PickResult.Canceled
+    }
+}
+
+/**
+ * AWT has no directory mode for its GTK dialog, so Linux would get Swing's chooser. The desktop's
+ * own picker tool (kdialog on KDE, zenity on GNOME/Cinnamon/MATE/Xfce) shows the native dialog.
+ * Returns null when neither tool can run, so the caller falls back to JFileChooser.
+ */
+private fun linuxNativeFolderPick(): PickResult? {
+    val kde = System.getenv("XDG_CURRENT_DESKTOP").orEmpty().contains("KDE", ignoreCase = true)
+    val kdialog = listOf("kdialog", "--getexistingdirectory", System.getProperty("user.home"))
+    val zenity = listOf("zenity", "--file-selection", "--directory")
+    for (command in if (kde) listOf(kdialog, zenity) else listOf(zenity, kdialog)) {
+        // zenity prints GTK warnings to stderr; an unread pipe could fill up and block it.
+        val process = runCatching {
+            ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).start()
+        }.getOrNull() ?: continue
+        val output = process.inputStream.bufferedReader().readText().trim()
+        when (process.waitFor()) {
+            0 -> return if (output.isEmpty()) PickResult.Canceled else PickResult.Picked(output)
+            1 -> return PickResult.Canceled
+        }
+    }
+    return null
 }

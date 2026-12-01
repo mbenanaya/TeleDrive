@@ -168,4 +168,7 @@ interface TransferDao {
 
     @Query("SELECT * FROM transfers WHERE backupSessionId = :sessionId")
     suspend fun bySession(sessionId: String): List<TransferEntity>
+
+    @Query("UPDATE transfers SET backupSessionId = :toId WHERE backupSessionId = :fromId")
+    suspend fun reassignSession(fromId: String, toId: String)
 }

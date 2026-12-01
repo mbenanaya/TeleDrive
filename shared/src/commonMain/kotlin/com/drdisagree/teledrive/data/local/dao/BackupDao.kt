@@ -39,6 +39,15 @@ interface BackupDao {
     suspend fun activeSession(): BackupSessionEntity?
 
     @Query(
+        """SELECT * FROM backup_sessions WHERE status IN ('RUNNING', 'PAUSED')
+           ORDER BY startedAt ASC"""
+    )
+    suspend fun activeSessions(): List<BackupSessionEntity>
+
+    @Query("DELETE FROM backup_sessions WHERE id IN (:ids)")
+    suspend fun deleteSessions(ids: List<String>)
+
+    @Query(
         """UPDATE backup_sessions SET status = :status, completedAt = :completedAt WHERE id = :id"""
     )
     suspend fun setSessionStatus(id: String, status: BackupSessionStatus, completedAt: Long?)

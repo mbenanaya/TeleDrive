@@ -1,0 +1,95 @@
+# Fork-only: builds the macOS .dmg and the Debian .deb from the `custom` branch.
+# Upstream's build.yml/release.yml stay untouched so syncing never conflicts.
+name: Custom desktop builds
+
+on:
+  push:
+    branches: [custom]
+    tags: ["custom-v*"]
+    paths-ignore:
+      - "**.md"
+      - LICENSE
+      - website/**
+  workflow_dispatch:
+
+concurrency:
+  group: custom-desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  deb:
+    name: Debian package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Desktop tests
+        run: ./gradlew :desktop:test
+
+      - name: Package .deb
+        run: ./gradlew :desktop:packageDebUser
+
+      - name: Verify the package installs with its dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ./desktop/build/deb/*.deb
+          dpkg -s teledrive | grep -E '^(Depends|Recommends):'
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: TeleDrive-deb
+          path: desktop/build/deb/*.deb
+          if-no-files-found: error
+
+  dmg:
+    name: macOS dmg
+    runs-on: macos-latest # Apple Silicon; the build only supports arm64 macOS
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Desktop tests
+        run: ./gradlew :desktop:test
+
+      - name: Package .dmg
+        run: ./gradlew :desktop:packageDmg
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: TeleDrive-dmg
+          path: desktop/build/compose/binaries/main/dmg/*.dmg
+          if-no-files-found: error
+
+  release:
+    name: Publish release
+    if: startsWith(github.ref, 'refs/tags/custom-v')
+    needs: [deb, dmg]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - uses: softprops/action-gh-release@v3
+        with:
+          name: TeleDrive ${{ github.ref_name }}
+          prerelease: true
+          files: |
+            artifacts/*.deb
+            artifacts/*.dmg

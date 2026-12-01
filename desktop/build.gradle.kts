@@ -276,6 +276,10 @@ compose.desktop {
         mainClass = "com.drdisagree.teledrive.desktop.MainKt"
         providers.gradleProperty("desktopJavaHome").orNull?.let { javaHome = it }
 
+        // Let native macOS dialogs follow the system light/dark appearance. Main also sets
+        // this, but passing it up front covers any AWT init that beats main().
+        jvmArgs("-Dapple.awt.application.appearance=system")
+
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Deb, TargetFormat.Dmg)
             appResourcesRootDir.set(layout.buildDirectory.dir("appResources"))
@@ -383,6 +387,8 @@ val packageDebUser = tasks.register("packageDebUser") {
         providers.exec {
             commandLine("dpkg-deb", "-R", debFile.get().asFile.absolutePath, work.absolutePath)
         }.result.get()
+        // jpackage has no flag for Recommends; the folder picker uses these for the native dialog.
+        File(work, "DEBIAN/control").appendText("Recommends: zenity | kdialog\n")
         File(work, "DEBIAN/postinst").apply {
             writeText(ROBUST_POSTINST)
             setExecutable(true)

@@ -155,6 +155,14 @@ class BackupRepositoryImpl(
             }
         }
 
+        val backedUpMeanwhile = toBackup.filter { backedUpSinceScan(it, activeChatId) }
+        if (backedUpMeanwhile.isNotEmpty()) {
+            toBackup.removeAll(backedUpMeanwhile.toSet())
+            totalBytes -= backedUpMeanwhile.sumOf { it.length() }
+            skipped += backedUpMeanwhile.size
+            SafeLog.d(TAG, "Dropped ${backedUpMeanwhile.size} files backed up during the scan")
+        }
+
         if (toBackup.isEmpty()) {
             SafeLog.d(
                 TAG,
@@ -186,6 +194,17 @@ class BackupRepositoryImpl(
             return AppResult.Success(null)
         }
         return AppResult.Success(session.id)
+    }
+
+    /**
+     * A scan takes long enough that an earlier session can finish a file we are still planning to
+     * upload; the record carries the bytes that reached Telegram, so matching size and timestamp
+     * means ours is already up there.
+     */
+    private suspend fun backedUpSinceScan(candidate: File, chatId: Long?): Boolean {
+        val record = backupDao.recordByPath(candidate.absolutePath, chatId) ?: return false
+        return record.sizeBytes == candidate.length() &&
+                record.modifiedAt == candidate.lastModified()
     }
 
     /**
@@ -396,7 +415,46 @@ class BackupRepositoryImpl(
     }
 
     override suspend fun refreshActiveSession() {
-        backupDao.activeSession()?.let { backupSessionTracker.refresh(it.id) }
+        val survivor = mergeStrayActiveSessions() ?: backupDao.activeSession() ?: return
+        backupSessionTracker.refresh(survivor.id)
+    }
+
+    /**
+     * Sessions that overlapped before [scanLock] existed left the queue split across several
+     * RUNNING rows, with the card stuck on whichever started last. They are folded into the oldest
+     * one, and the copies they queued of the same file are dropped before they upload twice.
+     */
+    private suspend fun mergeStrayActiveSessions(): BackupSessionEntity? {
+        val active = backupDao.activeSessions()
+        if (active.size < 2) return active.firstOrNull()
+
+        val survivor = active.first()
+        val strays = active.drop(1)
+        for (stray in strays) {
+            transferDao.reassignSession(stray.id, survivor.id)
+        }
+        backupDao.deleteSessions(strays.map { it.id })
+
+        val duplicates = transferDao.bySession(survivor.id)
+            .filter { it.fileId != null }
+            .groupBy { it.fileId }
+            .values
+            .flatMap { group ->
+                group.sortedBy { KEEP_ORDER.indexOf(it.state) }
+                    .drop(1)
+                    .filter { it.state != TransferState.RUNNING }
+            }
+            .map { it.id }
+        if (duplicates.isNotEmpty()) {
+            transferDao.deleteByIds(duplicates)
+        }
+
+        SafeLog.w(
+            TAG,
+            "Merged ${strays.size} overlapping sessions into ${survivor.id}, " +
+                    "dropped ${duplicates.size} duplicate transfers"
+        )
+        return survivor
     }
 
     private suspend fun setTransfers(sessionId: String, from: TransferState, to: TransferState) {
@@ -421,6 +479,17 @@ class BackupRepositoryImpl(
     companion object {
         private const val TAG = "BackupRepository"
         private const val ENQUEUE_BATCH = 500
+
+        /** Of several rows for one file the furthest along survives, so no progress is lost. */
+        private val KEEP_ORDER = listOf(
+            TransferState.COMPLETED,
+            TransferState.RUNNING,
+            TransferState.QUEUED,
+            TransferState.PAUSED,
+            TransferState.FAILED,
+            TransferState.CANCELLED
+        )
+
         private const val VOLUME_MOUNT_ROOT = "/storage/"
     }
 }
