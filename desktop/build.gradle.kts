@@ -388,7 +388,8 @@ val packageDebUser = tasks.register("packageDebUser") {
             commandLine("dpkg-deb", "-R", debFile.get().asFile.absolutePath, work.absolutePath)
         }.result.get()
         // jpackage has no flag for Recommends; the folder picker uses these for the native dialog.
-        File(work, "DEBIAN/control").appendText("Recommends: zenity | kdialog\n")
+        // trimEnd: jpackage's control may end with a blank line, which dpkg-deb rejects when a field follows it.
+        File(work, "DEBIAN/control").let { it.writeText(it.readText().trimEnd() + "\nRecommends: zenity | kdialog\n") }
         File(work, "DEBIAN/postinst").apply {
             writeText(ROBUST_POSTINST)
             setExecutable(true)
