@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -98,6 +100,12 @@ internal fun CurrentUploadBar(upload: CurrentUpload?, modifier: Modifier = Modif
                         .padding(top = 6.dp)
                         .fillMaxWidth()
                 )
+                current.next?.let { next ->
+                    HorizontalDivider(Modifier.padding(top = 8.dp, bottom = 6.dp))
+                    PathLine(Icons.Filled.Schedule, next.name)
+                    next.localPath?.let { PathLine(Icons.Filled.Folder, it) }
+                    PathLine(Icons.Filled.CloudUpload, next.targetPath)
+                }
             }
         }
     }

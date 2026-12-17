@@ -37,6 +37,14 @@ class CurrentUploadObserverTest {
         assertEquals("/Users/me/Pictures/pic.jpg", upload.localPath)
         assertEquals("/Photos/2024", upload.targetPath)
         assertEquals(0.25f, upload.progress)
+        assertEquals("q", upload.next?.name)
+        assertNull(upload.next?.next)
+    }
+
+    @Test
+    fun `no next upload when only one is left`() = runBlocking {
+        transfers.upsert(transfer("f", TransferType.UPLOAD, TransferState.RUNNING))
+        assertNull(observer.observe().first()!!.next)
     }
 
     @Test
