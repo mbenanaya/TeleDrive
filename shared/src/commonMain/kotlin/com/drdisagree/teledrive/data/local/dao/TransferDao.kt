@@ -55,6 +55,12 @@ interface TransferDao {
     fun observeActive(limit: Int, chatId: Long?): Flow<List<TransferEntity>>
 
     @Query(
+        """SELECT * FROM transfers WHERE state = 'RUNNING' AND type IN ('UPLOAD', 'BACKUP')
+           ORDER BY priority DESC, createdAt ASC LIMIT 1"""
+    )
+    fun observeRunningUpload(): Flow<TransferEntity?>
+
+    @Query(
         """SELECT * FROM transfers WHERE state = 'PAUSED'
            AND (:chatId IS NULL OR chatId IS NULL OR chatId = :chatId)
            ORDER BY createdAt ASC LIMIT :limit"""

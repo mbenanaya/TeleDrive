@@ -14,6 +14,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -21,7 +22,9 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.material3.Icon
@@ -145,10 +148,19 @@ internal fun MainScaffold(
 
     val showRail = useRail && isTopLevel
     val railSide = if (LocalLayoutDirection.current == LayoutDirection.Rtl) 1 else -1
-    Row(
+    val currentUpload by rememberCurrentUpload()
+    Column(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+    ) {
+    CurrentUploadBar(currentUpload)
+    Row(
+        modifier = Modifier
+            .weight(1f)
+            .fillMaxWidth()
+            // The bar already pads for the status bar.
+            .then(if (currentUpload != null) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier)
     ) {
         AnimatedVisibility(
             visible = showRail,
@@ -257,6 +269,7 @@ internal fun MainScaffold(
                 navigationKey = backStackEntry?.id
             )
         }
+    }
     }
 }
 
