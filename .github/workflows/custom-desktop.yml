@@ -89,7 +89,7 @@ jobs:
       - uses: softprops/action-gh-release@v3
         with:
           name: ${{ github.ref_name }}
-          prerelease: true
+          make_latest: true
           files: |
             artifacts/*.deb
             artifacts/*.dmg
