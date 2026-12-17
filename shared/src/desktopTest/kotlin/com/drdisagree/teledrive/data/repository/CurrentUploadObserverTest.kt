@@ -48,6 +48,17 @@ class CurrentUploadObserverTest {
     }
 
     @Test
+    fun `queue lists running and queued uploads oldest first`() = runBlocking {
+        transfers.upsert(transfer("new", TransferType.UPLOAD, TransferState.QUEUED).copy(createdAt = 3, priority = 9))
+        transfers.upsert(transfer("old", TransferType.BACKUP, TransferState.RUNNING).copy(createdAt = 1))
+        transfers.upsert(transfer("mid", TransferType.UPLOAD, TransferState.QUEUED).copy(createdAt = 2))
+        transfers.upsert(transfer("dl", TransferType.DOWNLOAD, TransferState.QUEUED))
+        transfers.upsert(transfer("done", TransferType.UPLOAD, TransferState.COMPLETED))
+
+        assertEquals(listOf("old", "mid", "new"), observer.observeQueue().first().map { it.name })
+    }
+
+    @Test
     fun `nothing is shown when no upload runs`() = runBlocking {
         transfers.upsert(transfer("q", TransferType.UPLOAD, TransferState.QUEUED))
         assertNull(observer.observe().first())

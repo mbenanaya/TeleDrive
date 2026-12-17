@@ -17,11 +17,13 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -42,6 +44,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.drdisagree.teledrive.data.repository.CurrentUpload
 import com.drdisagree.teledrive.data.repository.CurrentUploadObserver
+import com.drdisagree.teledrive.resources.Res
+import com.drdisagree.teledrive.resources.transfers
+import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 
 @Composable
@@ -56,6 +61,8 @@ internal fun CurrentUploadBar(upload: CurrentUpload?, modifier: Modifier = Modif
     // Keep the last value so the bar does not go blank while it animates out.
     var shown by remember { mutableStateOf<CurrentUpload?>(null) }
     upload?.let { shown = it }
+    var queueOpen by remember { mutableStateOf(false) }
+    if (queueOpen) UploadQueueScreen(onDismiss = { queueOpen = false })
 
     AnimatedVisibility(
         visible = upload != null,
@@ -86,6 +93,13 @@ internal fun CurrentUploadBar(upload: CurrentUpload?, modifier: Modifier = Modif
                         style = MaterialTheme.typography.labelLarge,
                         color = UploadGreen
                     )
+                    IconButton(onClick = { queueOpen = true }, modifier = Modifier.size(32.dp)) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.FormatListBulleted,
+                            contentDescription = stringResource(Res.string.transfers),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
                 current.localPath?.let { PathLine(Icons.Filled.Folder, it) }
                 PathLine(Icons.Filled.CloudUpload, current.targetPath)
@@ -112,7 +126,7 @@ internal fun CurrentUploadBar(upload: CurrentUpload?, modifier: Modifier = Modif
 }
 
 @Composable
-private fun PathLine(icon: ImageVector, path: String) {
+internal fun PathLine(icon: ImageVector, path: String) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
         Icon(
             icon,
@@ -131,4 +145,4 @@ private fun PathLine(icon: ImageVector, path: String) {
     }
 }
 
-private val UploadGreen = Color(0xFF43A047)
+internal val UploadGreen = Color(0xFF43A047)

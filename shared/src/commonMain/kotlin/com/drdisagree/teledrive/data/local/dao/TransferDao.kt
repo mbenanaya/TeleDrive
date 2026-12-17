@@ -60,6 +60,13 @@ interface TransferDao {
     )
     fun observeCurrentAndNextUpload(): Flow<List<TransferEntity>>
 
+    // shortcut: capped at 500 rows so a huge backup does not overflow the cursor; page it if someone needs more
+    @Query(
+        """SELECT * FROM transfers WHERE state IN ('RUNNING', 'QUEUED') AND type IN ('UPLOAD', 'BACKUP')
+           ORDER BY createdAt ASC LIMIT 500"""
+    )
+    fun observeQueuedUploads(): Flow<List<TransferEntity>>
+
     @Query(
         """SELECT * FROM transfers WHERE state = 'PAUSED'
            AND (:chatId IS NULL OR chatId IS NULL OR chatId = :chatId)

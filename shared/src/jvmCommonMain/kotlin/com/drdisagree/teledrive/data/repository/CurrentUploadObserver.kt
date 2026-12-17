@@ -15,6 +15,8 @@ data class CurrentUpload(
     val targetPath: String,
     val sizeBytes: Long,
     val transferredBytes: Long,
+    val createdAt: Long = 0,
+    val running: Boolean = true,
     /** The upload that starts after this one, if any. */
     val next: CurrentUpload? = null
 ) {
@@ -38,12 +40,23 @@ class CurrentUploadObserver(
         }.distinctUntilChanged().collect { emit(it) }
     }
 
+    /** Every running or queued upload, oldest first. */
+    fun observeQueue(): Flow<List<CurrentUpload>> = flow {
+        var paths = emptyMap<String, Pair<String?, String>>()
+        transferDao.observeQueuedUploads().map { rows ->
+            paths = rows.associate { it.id to (paths[it.id] ?: pathsOf(it)) }
+            rows.map { it.toUpload(paths) }
+        }.distinctUntilChanged().collect { emit(it) }
+    }
+
     private fun TransferEntity.toUpload(paths: Map<String, Pair<String?, String>>) = CurrentUpload(
         name = displayName,
         localPath = paths.getValue(id).first,
         targetPath = paths.getValue(id).second,
         sizeBytes = sizeBytes,
-        transferredBytes = transferredBytes
+        transferredBytes = transferredBytes,
+        createdAt = createdAt,
+        running = state == TransferState.RUNNING
     )
 
     private suspend fun pathsOf(transfer: TransferEntity): Pair<String?, String> {
