@@ -11,8 +11,10 @@ import com.drdisagree.teledrive.data.local.entity.CacheEntryType
 import com.drdisagree.teledrive.domain.repository.CacheRepository
 import com.drdisagree.teledrive.domain.repository.CacheStats
 import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withContext
 
 class CacheRepositoryImpl(
     private val storagePaths: AppStoragePaths,
@@ -27,24 +29,25 @@ class CacheRepositoryImpl(
 
     override fun observeStats(): Flow<CacheStats> = stats
 
-    override suspend fun refreshStats() {
+    override suspend fun refreshStats(): Unit = withContext(Dispatchers.IO) {
         stats.value = CacheStats(
             thumbnailBytes = thumbnailDao.totalSizeBytes(),
             previewBytes = cacheDao.sizeByType(CacheEntryType.PREVIEW),
             streamBytes = cacheDao.sizeByType(CacheEntryType.STREAM),
-            tempBytes = cacheDao.sizeByType(CacheEntryType.TEMP) + stagingSize() + partSize(),
+            tempBytes = cacheDao.sizeByType(CacheEntryType.TEMP) + stagingSize() + partSize() +
+                    storageInspector.directorySize(uploadThumbsDir()),
             tdlibBytes = storageInspector.directorySize(tdlibFilesDir())
         )
     }
 
-    override suspend fun clearThumbnails() {
+    override suspend fun clearThumbnails(): Unit = withContext(Dispatchers.IO) {
         thumbnailDir().deleteRecursively()
         thumbnailDao.deleteAll()
         thumbnailMemoryCache.clear()
         refreshStats()
     }
 
-    override suspend fun clearLinkThumbnails() {
+    override suspend fun clearLinkThumbnails(): Unit = withContext(Dispatchers.IO) {
         for (thumbnail in thumbnailDao.textFileThumbnails()) {
             File(thumbnail.path).delete()
             thumbnailDao.delete(thumbnail.fileId)
@@ -53,14 +56,15 @@ class CacheRepositoryImpl(
         refreshStats()
     }
 
-    override suspend fun clearTemp() {
+    override suspend fun clearTemp(): Unit = withContext(Dispatchers.IO) {
         clearType(CacheEntryType.TEMP)
         stagingDir().deleteRecursively()
         assemblyDir().deleteRecursively()
+        uploadThumbsDir().deleteRecursively()
         refreshStats()
     }
 
-    override suspend fun clearAll() {
+    override suspend fun clearAll(): Unit = withContext(Dispatchers.IO) {
         clearThumbnails()
         clearType(CacheEntryType.PREVIEW)
         clearType(CacheEntryType.STREAM)
@@ -70,10 +74,10 @@ class CacheRepositoryImpl(
         refreshStats()
     }
 
-    override suspend fun enforceLimit(maxBytes: Long) {
+    override suspend fun enforceLimit(maxBytes: Long): Unit = withContext(Dispatchers.IO) {
         refreshStats()
         var total = stats.value.totalBytes
-        if (total <= maxBytes) return
+        if (total <= maxBytes) return@withContext
 
         while (total > maxBytes) {
             val victims = cacheDao.leastRecentlyUsed(32)
@@ -119,6 +123,8 @@ class CacheRepositoryImpl(
     private fun partSize(): Long =
         storageInspector.directorySize(partsDir()) +
                 storageInspector.directorySize(assemblyDir())
+
+    private fun uploadThumbsDir(): File = File(storagePaths.cacheDir, "upload-thumbs")
 
     private fun tdlibFilesDir(): File = File(File(storagePaths.filesDir, "tdlib"), "files")
 

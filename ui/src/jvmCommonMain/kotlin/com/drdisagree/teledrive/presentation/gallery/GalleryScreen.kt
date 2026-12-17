@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -19,8 +18,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.DriveFileMove
@@ -31,6 +28,7 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Deselect
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DriveFileRenameOutline
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OfflinePin
 import androidx.compose.material.icons.filled.SelectAll
@@ -38,23 +36,16 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarOutline
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Photo
-import androidx.compose.material.icons.outlined.PhotoLibrary
-import androidx.compose.material3.ButtonGroupDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -72,24 +63,22 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.compose.itemKey
-import com.drdisagree.teledrive.domain.model.FileSortField
 import com.drdisagree.teledrive.domain.model.MediaAlbum
 import com.drdisagree.teledrive.domain.model.ViewMode
 import com.drdisagree.teledrive.presentation.common.AppBackHandler
 import com.drdisagree.teledrive.presentation.common.CollectSnackbarMessages
-import com.drdisagree.teledrive.presentation.common.DayBucket
 import com.drdisagree.teledrive.presentation.common.Formatters
 import com.drdisagree.teledrive.presentation.common.add
+import com.drdisagree.teledrive.presentation.common.dateFor
 import com.drdisagree.teledrive.presentation.common.isInitialLoad
 import com.drdisagree.teledrive.presentation.common.rememberPosition
+import com.drdisagree.teledrive.presentation.components.ALBUM_SORT_FIELDS
 import com.drdisagree.teledrive.presentation.components.ActionMenu
 import com.drdisagree.teledrive.presentation.components.BottomBarSnackbarHost
 import com.drdisagree.teledrive.presentation.components.CollectionShortcuts
@@ -98,9 +87,11 @@ import com.drdisagree.teledrive.presentation.components.EmptyState
 import com.drdisagree.teledrive.presentation.components.FastScroller
 import com.drdisagree.teledrive.presentation.components.FastScrollerGutter
 import com.drdisagree.teledrive.presentation.components.FileGridItem
+import com.drdisagree.teledrive.presentation.components.FileInfoSheet
 import com.drdisagree.teledrive.presentation.components.FileListItem
 import com.drdisagree.teledrive.presentation.components.FolderInfoSheet
 import com.drdisagree.teledrive.presentation.components.GALLERY_SORT_FIELDS
+import com.drdisagree.teledrive.presentation.components.IconTooltip
 import com.drdisagree.teledrive.presentation.components.LazyIndexLocator
 import com.drdisagree.teledrive.presentation.components.LineModel
 import com.drdisagree.teledrive.presentation.components.MenuAction
@@ -109,12 +100,14 @@ import com.drdisagree.teledrive.presentation.components.RefreshAction
 import com.drdisagree.teledrive.presentation.components.RefreshableContent
 import com.drdisagree.teledrive.presentation.components.RenameDialog
 import com.drdisagree.teledrive.presentation.components.SortMenu
+import com.drdisagree.teledrive.presentation.components.glass.GlassScaffold
+import com.drdisagree.teledrive.presentation.components.glass.GlassToolbarItem
+import com.drdisagree.teledrive.presentation.components.glass.GlassToolbarTitle
 import com.drdisagree.teledrive.presentation.components.keyboardCollection
 import com.drdisagree.teledrive.presentation.components.keyboardCollectionItem
 import com.drdisagree.teledrive.presentation.components.liftedTopAppBarColors
 import com.drdisagree.teledrive.presentation.components.pinchZoom
 import com.drdisagree.teledrive.presentation.components.pointerBackground
-import com.drdisagree.teledrive.presentation.components.pointerSelection
 import com.drdisagree.teledrive.presentation.components.rememberDragSelect
 import com.drdisagree.teledrive.presentation.components.rememberKeyboardCollection
 import com.drdisagree.teledrive.presentation.components.rememberPointerItems
@@ -124,7 +117,11 @@ import com.drdisagree.teledrive.presentation.components.skeleton.GridItemSkeleto
 import com.drdisagree.teledrive.presentation.components.skeleton.ListItemSkeleton
 import com.drdisagree.teledrive.presentation.components.skeleton.rememberShimmerBrush
 import com.drdisagree.teledrive.presentation.files.FolderPickerHost
+import com.drdisagree.teledrive.presentation.gallery.components.AlbumGrid
+import com.drdisagree.teledrive.presentation.gallery.components.DayHeaderRow
+import com.drdisagree.teledrive.presentation.gallery.components.GalleryTabSelector
 import com.drdisagree.teledrive.presentation.navigation.LocalBottomBarInset
+import com.drdisagree.teledrive.presentation.navigation.TopLevelDestination
 import com.drdisagree.teledrive.presentation.platform.LocalPlatformCapabilities
 import com.drdisagree.teledrive.presentation.preview.PreviewSequence
 import com.drdisagree.teledrive.resources.Res
@@ -146,164 +143,39 @@ import com.drdisagree.teledrive.resources.common_select_all
 import com.drdisagree.teledrive.resources.common_selection_count
 import com.drdisagree.teledrive.resources.common_storage_actions
 import com.drdisagree.teledrive.resources.common_upload
-import com.drdisagree.teledrive.resources.date_days_ago
-import com.drdisagree.teledrive.resources.date_today
-import com.drdisagree.teledrive.resources.date_yesterday
 import com.drdisagree.teledrive.resources.files_archive
 import com.drdisagree.teledrive.resources.files_hide
 import com.drdisagree.teledrive.resources.files_move_here
 import com.drdisagree.teledrive.resources.files_move_to
 import com.drdisagree.teledrive.resources.files_rename_folder
 import com.drdisagree.teledrive.resources.files_sort
-import com.drdisagree.teledrive.resources.gallery_albums_appear_organise_media
-import com.drdisagree.teledrive.resources.gallery_no_albums
 import com.drdisagree.teledrive.resources.gallery_no_media
 import com.drdisagree.teledrive.resources.gallery_photos_videos_appear_here
 import com.drdisagree.teledrive.resources.gallery_title
 import com.drdisagree.teledrive.resources.info_details
 import com.drdisagree.teledrive.resources.nav_gallery
 import com.drdisagree.teledrive.resources.preview_remove_favorites
+import com.drdisagree.teledrive.resources.preview_unarchive
+import com.drdisagree.teledrive.resources.search_open_folder
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
 
-@Composable
-private fun DayHeaderRow(dayStartMillis: Long, modifier: Modifier = Modifier) {
-    Text(
-        text = when (val bucket = Formatters.dayBucket(dayStartMillis)) {
-            DayBucket.Today -> stringResource(Res.string.date_today)
-            DayBucket.Yesterday -> stringResource(Res.string.date_yesterday)
-            is DayBucket.DaysAgo -> stringResource(Res.string.date_days_ago, bucket.days)
-            is DayBucket.Absolute -> bucket.text
-        },
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = modifier
-            .semantics { heading() }
-            .padding(start = 4.dp, top = 12.dp, bottom = 4.dp)
-    )
-}
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun GalleryTabSelector(
-    selected: GalleryTab,
-    onSelect: (GalleryTab) -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
-    ) {
-        GalleryTab.entries.forEachIndexed { index, tab ->
-            ToggleButton(
-                checked = tab == selected,
-                onCheckedChange = { onSelect(tab) },
-                shapes = when (index) {
-                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                    GalleryTab.entries.lastIndex ->
-                        ButtonGroupDefaults.connectedTrailingButtonShapes()
-
-                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                },
-                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 10.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                Text(
-                    text = stringResource(tab.labelRes),
-                    style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
+private fun MenuAction.thenRun(after: () -> Unit): MenuAction = copy(
+    children = children.map { it.thenRun(after) },
+    onClick = {
+        onClick()
+        after()
     }
-}
-
-@Composable
-private fun AlbumGrid(
-    albums: List<MediaAlbum>,
-    columns: Int,
-    bottomPadding: Dp,
-    onOpenAlbum: (MediaAlbum) -> Unit,
-    onAlbumMenu: (MediaAlbum, Offset) -> Unit,
-    onZoomIn: () -> Unit,
-    onZoomOut: () -> Unit
-) {
-    if (albums.isEmpty()) {
-        EmptyState(
-            icon = Icons.Outlined.PhotoLibrary,
-            title = stringResource(Res.string.gallery_no_albums),
-            description = stringResource(Res.string.gallery_albums_appear_organise_media)
-        )
-        return
-    }
-    val gridState = rememberLazyGridState()
-    val keyboard = rememberKeyboardCollection(gridState, columns)
-    val pointer = LocalPlatformCapabilities.current.usesPointerSelection
-    var highlighted by remember { mutableStateOf<String?>(null) }
-    LazyVerticalGrid(
-        state = gridState,
-        columns = GridCells.Fixed(columns),
-        modifier = Modifier
-            .fillMaxSize()
-            .keyboardCollection(keyboard, albums.size)
-            .pinchZoom(onZoomIn = onZoomIn, onZoomOut = onZoomOut)
-            .pointerBackground(
-                enabled = pointer,
-                onClick = { highlighted = null },
-                onContextMenu = {},
-                onBack = null
-            ),
-        contentPadding = PaddingValues(
-            start = 12.dp,
-            end = 12.dp,
-            top = 12.dp,
-            bottom = 12.dp + bottomPadding
-        ),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        itemsIndexed(
-            albums,
-            key = { _, album -> album.folderId ?: UNFILED_ALBUM_KEY }
-        ) { index, album ->
-            val key = album.folderId ?: UNFILED_ALBUM_KEY
-            AlbumCard(
-                album = album,
-                onClick = { onOpenAlbum(album) },
-                selected = pointer && highlighted == key,
-                modifier = Modifier
-                    .pointerSelection(
-                        enabled = pointer,
-                        onClick = { highlighted = key },
-                        onOpen = {
-                            highlighted = null
-                            onOpenAlbum(album)
-                        },
-                        onDrag = {},
-                        onContextMenu = { at ->
-                            if (album.folderId != null) {
-                                highlighted = key
-                                onAlbumMenu(album, at)
-                            }
-                        }
-                    )
-                    .keyboardCollectionItem(keyboard, index)
-                    .animateItem()
-            )
-        }
-    }
-}
-
-private const val UNFILED_ALBUM_KEY = "__unfiled__"
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GalleryScreen(
     onOpenFile: (String, PreviewSequence) -> Unit,
     onOpenAlbum: (MediaAlbum) -> Unit = {},
+    onOpenFolder: ((String, String) -> Unit)?,
     onBack: (() -> Unit)? = null,
+    onShowFiles: (() -> Unit)? = null,
     viewModel: GalleryViewModel = koinViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -364,7 +236,8 @@ fun GalleryScreen(
         LazyListState()
     }
     val allSelected by viewModel.allSelected.collectAsStateWithLifecycle()
-    val previewSequence by viewModel.previewSequence.collectAsStateWithLifecycle()
+    val sequence by viewModel.previewSequence.collectAsStateWithLifecycle()
+    val previewSequence = sequence ?: return
     val mediaGridState = rememberSaveable(state.tab, saver = LazyGridState.Saver) {
         LazyGridState()
     }
@@ -423,18 +296,27 @@ fun GalleryScreen(
                     icon = Icons.Filled.OfflinePin
                 ) { viewModel.setSelectedAvailableOffline(!state.allSelectedAvailableOffline) }
             )
-            add(
-                MenuAction(
-                    label = stringResource(Res.string.files_hide),
-                    icon = Icons.Filled.VisibilityOff
-                ) { viewModel.hideSelected(true) }
-            )
-            add(
-                MenuAction(
-                    label = stringResource(Res.string.files_archive),
-                    icon = Icons.Filled.Archive
-                ) { viewModel.archiveSelected(true) }
-            )
+            if (viewModel.archived) {
+                add(
+                    MenuAction(
+                        label = stringResource(Res.string.preview_unarchive),
+                        icon = Icons.Filled.Unarchive
+                    ) { viewModel.archiveSelected(false) }
+                )
+            } else if (!viewModel.hidden) {
+                add(
+                    MenuAction(
+                        label = stringResource(Res.string.files_hide),
+                        icon = Icons.Filled.VisibilityOff
+                    ) { viewModel.hideSelected(true) }
+                )
+                add(
+                    MenuAction(
+                        label = stringResource(Res.string.files_archive),
+                        icon = Icons.Filled.Archive
+                    ) { viewModel.archiveSelected(true) }
+                )
+            }
         }
         val actions = buildList {
             if (state.selection.size == 1) {
@@ -445,12 +327,14 @@ fun GalleryScreen(
                     ) { viewModel.requestRenameSelected() }
                 )
             }
-            add(
-                MenuAction(
-                    label = stringResource(Res.string.files_move_to),
-                    icon = Icons.AutoMirrored.Filled.DriveFileMove
-                ) { showMovePicker = true }
-            )
+            if (!viewModel.inCollection) {
+                add(
+                    MenuAction(
+                        label = stringResource(Res.string.files_move_to),
+                        icon = Icons.AutoMirrored.Filled.DriveFileMove
+                    ) { showMovePicker = true }
+                )
+            }
             if (storage.isNotEmpty()) {
                 add(
                     MenuAction(
@@ -467,6 +351,27 @@ fun GalleryScreen(
                     children = organize
                 )
             )
+            val containingFolder = state.capabilities.soleFolderId
+            val selectedId = state.selection.singleOrNull()
+            if (onOpenFolder != null && containingFolder != null && selectedId != null) {
+                add(
+                    MenuAction(
+                        label = stringResource(Res.string.search_open_folder),
+                        icon = Icons.Filled.FolderOpen
+                    ) {
+                        viewModel.clearSelection()
+                        onOpenFolder(containingFolder, selectedId)
+                    }
+                )
+            }
+            if (state.selection.size == 1) {
+                add(
+                    MenuAction(
+                        label = stringResource(Res.string.info_details),
+                        icon = Icons.Outlined.Info
+                    ) { viewModel.showInfoForSelection() }
+                )
+            }
             add(
                 MenuAction(
                     label = stringResource(Res.string.common_move_trash),
@@ -489,6 +394,11 @@ fun GalleryScreen(
     val albumFolder by viewModel.albumFolder.collectAsStateWithLifecycle()
     val albumRename by viewModel.albumRename.collectAsStateWithLifecycle()
     val albumInfo by viewModel.albumInfo.collectAsStateWithLifecycle()
+    val selectedAlbum = albumFolder?.takeIf { albumMenuAt == null }
+    var showAlbumOverflow by remember { mutableStateOf(false) }
+
+    AppBackHandler(enabled = selectedAlbum != null) { viewModel.dismissAlbumMenu() }
+
     val albumActions = albumFolder?.let { folder ->
         val storage = listOf(
             MenuAction(
@@ -573,6 +483,19 @@ fun GalleryScreen(
             onDismiss = { albumTrashId = null }
         )
     }
+
+    val fileInfo by viewModel.fileInfo.collectAsStateWithLifecycle()
+    fileInfo?.let { info ->
+        FileInfoSheet(
+            file = info.file,
+            onDismiss = viewModel::dismissFileInfo,
+            folderPath = info.folderPath,
+            onOpenFolder = info.file.folderId
+                ?.takeUnless { info.file.isArchived || onOpenFolder == null }
+                ?.let { folderId -> { onOpenFolder?.invoke(folderId, info.file.id) } }
+        )
+    }
+
     albumInfo?.let { folder ->
         FolderInfoSheet(folder = folder, onDismiss = viewModel::dismissAlbumInfo)
     }
@@ -598,7 +521,30 @@ fun GalleryScreen(
                 if (!acted && contextCreatedSelection) viewModel.clearSelection()
             }
         )
-        Scaffold(
+        var tabsVisible by remember { mutableStateOf(true) }
+        val mediaScrolls by remember(scrolled) {
+            derivedStateOf { scrolled.canScrollForward || scrolled.canScrollBackward }
+        }
+        LaunchedEffect(state.tab) { tabsVisible = true }
+        LaunchedEffect(mediaScrolls) { if (!mediaScrolls) tabsVisible = true }
+        val tabScrollConnection = remember {
+            object : NestedScrollConnection {
+                @Suppress("SameReturnValue")
+                override fun onPreScroll(
+                    available: Offset,
+                    source: NestedScrollSource
+                ): Offset {
+                    if (!mediaScrolls) return Offset.Zero
+                    when {
+                        available.y < -TAB_SCROLL_THRESHOLD -> tabsVisible = false
+                        available.y > TAB_SCROLL_THRESHOLD -> tabsVisible = true
+                    }
+                    return Offset.Zero
+                }
+            }
+        }
+
+        GlassScaffold(
             snackbarHost = {
                 BottomBarSnackbarHost(
                     hostState = snackbarHostState,
@@ -606,144 +552,221 @@ fun GalleryScreen(
                 )
             },
             topBar = {
-                if (state.selectionMode && !plainClick) {
-                    TopAppBar(
-                        colors = liftedTopAppBarColors(lifted),
-                        title = {
-                            Text(
-                                text = stringResource(
-                                    Res.string.common_selection_count,
-                                    state.selection.size
-                                ),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
-                        navigationIcon = {
-                            IconButton(onClick = viewModel::clearSelection) {
-                                Icon(
-                                    Icons.Filled.Close,
-                                    contentDescription = stringResource(Res.string.common_clear_selection)
-                                )
-                            }
-                        },
-                        actions = {
-                            IconButton(
-                                onClick = {
-                                    if (allSelected) viewModel.clearSelection() else viewModel.selectAll()
+                    Column {
+                    if (selectedAlbum != null) {
+                        TopAppBar(
+                            colors = liftedTopAppBarColors(lifted),
+                            title = {
+                                GlassToolbarTitle {
+                                    Text(
+                                        text = selectedAlbum.name,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
-                            ) {
-                                Icon(
-                                    imageVector = if (allSelected) {
-                                        Icons.Filled.Deselect
-                                    } else {
-                                        Icons.Filled.SelectAll
-                                    },
-                                    contentDescription = if (allSelected) {
-                                        stringResource(Res.string.common_deselect_all)
-                                    } else {
-                                        stringResource(Res.string.common_select_all)
+                            },
+                            navigationIcon = {
+                                GlassToolbarItem {
+                                    IconTooltip(label = stringResource(Res.string.common_clear_selection)) {
+                                        IconButton(onClick = viewModel::dismissAlbumMenu) {
+                                            Icon(
+                                                Icons.Filled.Close,
+                                                contentDescription = stringResource(Res.string.common_clear_selection)
+                                            )
+                                        }
                                     }
-                                )
-                            }
-                            Box {
-                                IconButton(onClick = { showSelectionOverflow = true }) {
-                                    Icon(
-                                        Icons.Filled.MoreVert,
-                                        contentDescription = stringResource(Res.string.common_actions)
-                                    )
                                 }
-                                ActionMenu(
-                                    expanded = showSelectionOverflow,
-                                    onDismissRequest = { showSelectionOverflow = false },
-                                    actions = selectionActions
-                                )
-                            }
-                        }
-                    )
-                } else {
-                    TopAppBar(
-                        colors = liftedTopAppBarColors(lifted),
-                        title = { Text(state.albumTitle ?: stringResource(Res.string.gallery_title)) },
-                        navigationIcon = {
-                            onBack?.let {
-                                IconButton(onClick = it) {
-                                    Icon(
-                                        Icons.AutoMirrored.Filled.ArrowBack,
-                                        contentDescription = stringResource(Res.string.common_back)
-                                    )
+                            },
+                            actions = {
+                                GlassToolbarItem {
+                                    Box {
+                                        IconTooltip(label = stringResource(Res.string.common_actions)) {
+                                            IconButton(onClick = { showAlbumOverflow = true }) {
+                                                Icon(
+                                                    Icons.Filled.MoreVert,
+                                                    contentDescription = stringResource(Res.string.common_actions)
+                                                )
+                                            }
+                                        }
+                                        ActionMenu(
+                                            expanded = showAlbumOverflow,
+                                            onDismissRequest = { showAlbumOverflow = false },
+                                            actions = albumActions.map { action ->
+                                                action.thenRun(viewModel::dismissAlbumMenu)
+                                            }
+                                        )
+                                    }
                                 }
                             }
-                        },
-                        actions = {
-                            RefreshAction(refreshing = refreshing, onRefresh = viewModel::refresh)
-                            if (state.isAlbumView || state.tab != GalleryTab.ALBUMS) {
-                                var showSortMenu by remember { mutableStateOf(false) }
-                                IconButton(onClick = { showSortMenu = true }) {
-                                    Icon(
-                                        Icons.AutoMirrored.Filled.Sort,
-                                        contentDescription = stringResource(Res.string.files_sort)
+                        )
+                    } else if (state.selectionMode && !plainClick) {
+                        TopAppBar(
+                            colors = liftedTopAppBarColors(lifted),
+                            title = {
+                                GlassToolbarTitle {
+                                    Text(
+                                        text = stringResource(
+                                            Res.string.common_selection_count,
+                                            state.selection.size
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                SortMenu(
-                                    expanded = showSortMenu,
-                                    current = state.sortField,
-                                    direction = state.sortDirection,
-                                    onDismiss = { showSortMenu = false },
-                                    onSelect = { field, direction ->
-                                        showSortMenu = false
-                                        viewModel.setSort(field, direction)
-                                    },
-                                    fields = GALLERY_SORT_FIELDS
-                                )
+                            },
+                            navigationIcon = {
+                                GlassToolbarItem {
+                                    IconTooltip(label = stringResource(Res.string.common_clear_selection)) {
+                                        IconButton(onClick = viewModel::clearSelection) {
+                                            Icon(
+                                                Icons.Filled.Close,
+                                                contentDescription = stringResource(Res.string.common_clear_selection)
+                                            )
+                                        }
+                                    }
+                                }
+                            },
+                            actions = {
+                                GlassToolbarItem {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        val selectAllLabel = if (allSelected) {
+                                            stringResource(Res.string.common_deselect_all)
+                                        } else {
+                                            stringResource(Res.string.common_select_all)
+                                        }
+                                        IconTooltip(label = selectAllLabel) {
+                                            IconButton(
+                                                onClick = {
+                                                    if (allSelected) viewModel.clearSelection() else viewModel.selectAll()
+                                                }
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (allSelected) {
+                                                        Icons.Filled.Deselect
+                                                    } else {
+                                                        Icons.Filled.SelectAll
+                                                    },
+                                                    contentDescription = selectAllLabel
+                                                )
+                                            }
+                                        }
+                                        Box {
+                                            IconTooltip(label = stringResource(Res.string.common_actions)) {
+                                                IconButton(onClick = { showSelectionOverflow = true }) {
+                                                    Icon(
+                                                        Icons.Filled.MoreVert,
+                                                        contentDescription = stringResource(Res.string.common_actions)
+                                                    )
+                                                }
+                                            }
+                                            ActionMenu(
+                                                expanded = showSelectionOverflow,
+                                                onDismissRequest = { showSelectionOverflow = false },
+                                                actions = selectionActions
+                                            )
+                                        }
+                                    }
+                                }
                             }
-                        }
-                    )
-                }
-            }
-        ) { padding ->
-            var tabsVisible by remember { mutableStateOf(true) }
-            val mediaScrolls by remember(scrolled) {
-                derivedStateOf { scrolled.canScrollForward || scrolled.canScrollBackward }
-            }
-            LaunchedEffect(state.tab) { tabsVisible = true }
-            LaunchedEffect(mediaScrolls) { if (!mediaScrolls) tabsVisible = true }
-            val tabScrollConnection = remember {
-                object : NestedScrollConnection {
-                    @Suppress("SameReturnValue")
-                    override fun onPreScroll(
-                        available: Offset,
-                        source: NestedScrollSource
-                    ): Offset {
-                        if (!mediaScrolls) return Offset.Zero
-                        when {
-                            available.y < -TAB_SCROLL_THRESHOLD -> tabsVisible = false
-                            available.y > TAB_SCROLL_THRESHOLD -> tabsVisible = true
-                        }
-                        return Offset.Zero
-                    }
-                }
-            }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(top = padding.calculateTopPadding())
-                    .nestedScroll(tabScrollConnection)
-            ) {
-                if (!state.isAlbumView) {
-                    AnimatedVisibility(
-                        visible = tabsVisible,
-                        enter = expandVertically() + fadeIn(),
-                        exit = shrinkVertically() + fadeOut()
-                    ) {
-                        GalleryTabSelector(
-                            selected = state.tab,
-                            onSelect = viewModel::setTab
+                        )
+                    } else {
+                        TopAppBar(
+                            colors = liftedTopAppBarColors(lifted),
+                            title = {
+                                GlassToolbarTitle {
+                                    Text(state.albumTitle ?: stringResource(Res.string.gallery_title))
+                                }
+                            },
+                            navigationIcon = {
+                                onBack?.let {
+                                    GlassToolbarItem {
+                                        IconTooltip(label = stringResource(Res.string.common_back)) {
+                                            IconButton(onClick = it) {
+                                                Icon(
+                                                    Icons.AutoMirrored.Filled.ArrowBack,
+                                                    contentDescription = stringResource(Res.string.common_back)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                            actions = {
+                                onShowFiles?.let {
+                                    GlassToolbarItem {
+                                        val filesLabel = stringResource(TopLevelDestination.FILES.labelRes)
+                                        IconTooltip(label = filesLabel) {
+                                            IconButton(onClick = it) {
+                                                Icon(
+                                                    TopLevelDestination.FILES.selectedIcon,
+                                                    contentDescription = filesLabel
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                val albumsShown = !state.isAlbumView && state.tab == GalleryTab.ALBUMS
+                                GlassToolbarItem {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        RefreshAction(refreshing = refreshing, onRefresh = viewModel::refresh)
+                                        var showSortMenu by remember { mutableStateOf(false) }
+                                        Box {
+                                            IconTooltip(label = stringResource(Res.string.files_sort)) {
+                                                IconButton(onClick = { showSortMenu = true }) {
+                                                    Icon(
+                                                        Icons.AutoMirrored.Filled.Sort,
+                                                        contentDescription = stringResource(Res.string.files_sort)
+                                                    )
+                                                }
+                                            }
+                                            SortMenu(
+                                                expanded = showSortMenu,
+                                                current = if (albumsShown) state.albumSortField else state.sortField,
+                                                direction = if (albumsShown) {
+                                                    state.albumSortDirection
+                                                } else {
+                                                    state.sortDirection
+                                                },
+                                                onDismiss = { showSortMenu = false },
+                                                onSelect = { field, direction ->
+                                                    showSortMenu = false
+                                                    if (albumsShown) {
+                                                        viewModel.setAlbumSort(field, direction)
+                                                    } else {
+                                                        viewModel.setSort(field, direction)
+                                                    }
+                                                },
+                                                fields = if (albumsShown) ALBUM_SORT_FIELDS else GALLERY_SORT_FIELDS
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         )
                     }
-                }
+                        if (!state.isAlbumView) {
+                            AnimatedVisibility(
+                                visible = tabsVisible,
+                                enter = expandVertically() + fadeIn(),
+                                exit = shrinkVertically() + fadeOut()
+                            ) {
+                                GalleryTabSelector(
+                                    selected = state.tab,
+                                    onSelect = viewModel::setTab
+                                )
+                            }
+                        }
+                    }
+            }
+        ) { padding ->
+            val density = LocalDensity.current
+            val contentTop = padding.calculateTopPadding()
 
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .nestedScroll(tabScrollConnection)
+            ) {
                 if (state.tab == GalleryTab.ALBUMS && !state.isAlbumView) {
                     if (!state.loaded) {
                         CollectionSkeleton(
@@ -751,7 +774,7 @@ fun GalleryScreen(
                             contentPadding = PaddingValues(
                                 start = 12.dp,
                                 end = 12.dp,
-                                top = 12.dp,
+                                top = 12.dp + contentTop,
                                 bottom = 12.dp + padding.calculateBottomPadding() +
                                         LocalBottomBarInset.current
                             ),
@@ -759,23 +782,29 @@ fun GalleryScreen(
                             verticalSpacing = 10.dp,
                             item = { brush -> AlbumCardSkeleton(brush) }
                         )
-                        return@Column
+                        return@Box
                     }
                     AlbumGrid(
                         albums = state.albums,
                         columns = state.albumGridSize,
+                        topPadding = contentTop,
                         bottomPadding = padding.calculateBottomPadding() + LocalBottomBarInset.current,
                         onOpenAlbum = onOpenAlbum,
                         onAlbumMenu = { album, at ->
-                            album.folderId?.let { id ->
+                            album.folderId?.takeUnless { viewModel.inCollection }?.let { id ->
                                 viewModel.openAlbumMenu(id)
                                 albumMenuAt = at
                             }
                         },
+                        selectedAlbumId = selectedAlbum?.id,
+                        onAlbumLongPress = { album ->
+                            album.folderId?.takeUnless { viewModel.inCollection }?.let(viewModel::openAlbumMenu)
+                        },
+                        onAlbumDeselect = viewModel::dismissAlbumMenu,
                         onZoomIn = viewModel::zoomAlbumsIn,
                         onZoomOut = viewModel::zoomAlbumsOut
                     )
-                    return@Column
+                    return@Box
                 }
 
                 val mediaIdAt: (Int) -> String? = { index ->
@@ -870,7 +899,7 @@ fun GalleryScreen(
                         if (viewModel.hasSelection()) confirmTrash = true
                     },
                     onRename = { index -> mediaIdAt(index)?.let(viewModel::requestRename) },
-                    onCut = { index ->
+                    onCut = if (viewModel.inCollection) null else { index ->
                         selectIfNone(index)
                         viewModel.cutSelected()
                     },
@@ -880,7 +909,8 @@ fun GalleryScreen(
                 RefreshableContent(
                     isRefreshing = refreshing,
                     onRefresh = viewModel::refresh,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize(),
+                    indicatorPadding = PaddingValues(top = contentTop)
                 ) {
                     when {
                         media.isInitialLoad || !state.loaded -> {
@@ -892,7 +922,7 @@ fun GalleryScreen(
                                 contentPadding = PaddingValues(
                                     start = edge,
                                     end = edge,
-                                    top = edge,
+                                    top = edge + contentTop,
                                     bottom = edge + padding.calculateBottomPadding() +
                                             LocalBottomBarInset.current
                                 )
@@ -902,7 +932,8 @@ fun GalleryScreen(
                         media.itemCount == 0 -> EmptyState(
                             icon = Icons.Outlined.Photo,
                             title = stringResource(Res.string.gallery_no_media),
-                            description = stringResource(Res.string.gallery_photos_videos_appear_here)
+                            description = stringResource(Res.string.gallery_photos_videos_appear_here),
+                            modifier = Modifier.padding(top = contentTop)
                         )
 
                         state.viewMode == ViewMode.LIST -> Box(Modifier.fillMaxSize()) {
@@ -925,7 +956,7 @@ fun GalleryScreen(
                                 contentPadding = PaddingValues(
                                     start = 8.dp,
                                     end = 8.dp,
-                                    top = 8.dp,
+                                    top = 8.dp + contentTop,
                                     bottom = 8.dp + padding.calculateBottomPadding() + LocalBottomBarInset.current
                                 ).add(end = if (pointer) FastScrollerGutter - 8.dp else 0.dp)
                             ) {
@@ -943,6 +974,7 @@ fun GalleryScreen(
                                             val file = item.file
                                             FileListItem(
                                                 file = file,
+                                                date = file.dateFor(state.sortField),
                                                 selected = file.id in state.selection,
                                                 checked = file.id in state.selection && ticks,
                                                 selectionMode = state.selectionMode,
@@ -972,7 +1004,7 @@ fun GalleryScreen(
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
                                     .padding(
-                                        top = 8.dp,
+                                        top = 8.dp + contentTop,
                                         bottom = padding.calculateBottomPadding() +
                                                 LocalBottomBarInset.current + 8.dp
                                     )
@@ -1000,7 +1032,7 @@ fun GalleryScreen(
                                 contentPadding = PaddingValues(
                                     start = 12.dp,
                                     end = 12.dp,
-                                    top = 12.dp,
+                                    top = 12.dp + contentTop,
                                     bottom = 12.dp + padding.calculateBottomPadding() + LocalBottomBarInset.current
                                 ).add(end = if (pointer) FastScrollerGutter - 8.dp else 0.dp),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1056,7 +1088,7 @@ fun GalleryScreen(
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
                                     .padding(
-                                        top = 8.dp,
+                                        top = 8.dp + contentTop,
                                         bottom = padding.calculateBottomPadding() +
                                                 LocalBottomBarInset.current + 8.dp
                                     )

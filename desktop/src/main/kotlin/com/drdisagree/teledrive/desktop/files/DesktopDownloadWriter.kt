@@ -1,6 +1,7 @@
 package com.drdisagree.teledrive.desktop.files
 
 import com.drdisagree.teledrive.core.files.DownloadWriter
+import com.drdisagree.teledrive.core.files.FileCopyFinder
 import com.drdisagree.teledrive.core.files.FileNameUtils
 import com.drdisagree.teledrive.core.files.FilePartialDownload
 import com.drdisagree.teledrive.core.files.PartialDownload
@@ -19,16 +20,23 @@ class DesktopDownloadWriter(
         mimeType: String,
         folderPath: String?,
         body: (OutputStream) -> Unit
-    ): String? = runCatching {
-        val target = directoryFor(folderPath)
-        target.mkdirs()
-        val unique = FileNameUtils.uniqueName(FileNameUtils.sanitize(fileName)) { candidate ->
-            File(target, candidate).exists()
+    ): String? {
+        val destination = runCatching {
+            val target = directoryFor(folderPath)
+            target.mkdirs()
+            val unique = FileNameUtils.uniqueName(FileNameUtils.sanitize(fileName)) { candidate ->
+                File(target, candidate).exists()
+            }
+            File(target, unique)
+        }.getOrNull() ?: return null
+        return runCatching {
+            destination.outputStream().use(body)
+            destination.absolutePath
+        }.getOrElse {
+            destination.delete()
+            null
         }
-        val destination = File(target, unique)
-        destination.outputStream().use(body)
-        destination.absolutePath
-    }.getOrNull()
+    }
 
     override fun openPartial(
         fileName: String,
@@ -43,6 +51,20 @@ class DesktopDownloadWriter(
         val target = directoryFor(folderPath)
         target.mkdirs()
         target.usableSpace.takeIf { it > 0 }
+    }.getOrNull()
+
+    override fun findCopy(
+        fileName: String,
+        folderPath: String?,
+        sizeBytes: Long,
+        contentHash: String
+    ): String? = runCatching {
+        FileCopyFinder.find(
+            directoryFor(folderPath),
+            FileNameUtils.sanitize(fileName),
+            sizeBytes,
+            contentHash
+        )
     }.getOrNull()
 
     private fun directoryFor(folderPath: String?): File {

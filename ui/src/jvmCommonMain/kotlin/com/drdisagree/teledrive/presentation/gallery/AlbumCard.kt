@@ -1,7 +1,7 @@
 package com.drdisagree.teledrive.presentation.gallery
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
@@ -27,6 +27,7 @@ import com.drdisagree.teledrive.core.media.ThumbnailModel
 import com.drdisagree.teledrive.domain.model.MediaAlbum
 import com.drdisagree.teledrive.resources.Res
 import com.drdisagree.teledrive.resources.album_not_in_folder
+import com.drdisagree.teledrive.resources.collection_favorites_title
 import com.drdisagree.teledrive.resources.item_count
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
@@ -36,17 +37,21 @@ fun AlbumCard(
     album: MediaAlbum,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    selected: Boolean = false
+    selected: Boolean = false,
+    onLongClick: (() -> Unit)? = null
 ) {
-    val albumName = album.name ?: stringResource(Res.string.album_not_in_folder)
+    val albumName = when {
+        album.favorites -> stringResource(Res.string.collection_favorites_title)
+        else -> album.name ?: stringResource(Res.string.album_not_in_folder)
+    }
     Column(
         modifier = modifier
             .clip(MaterialTheme.shapes.large)
             .background(
                 if (selected) MaterialTheme.colorScheme.secondaryContainer
-                else MaterialTheme.colorScheme.surfaceContainerLow
+                else MaterialTheme.colorScheme.surfaceContainer
             )
-            .clickable(role = Role.Button, onClick = onClick)
+            .combinedClickable(role = Role.Button, onLongClick = onLongClick, onClick = onClick)
             .padding(6.dp)
     ) {
         Box(
@@ -54,7 +59,7 @@ fun AlbumCard(
                 .fillMaxWidth()
                 .aspectRatio(1f)
                 .clip(MaterialTheme.shapes.medium)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
             contentAlignment = Alignment.Center
         ) {
             val coverFileId = album.coverFileId

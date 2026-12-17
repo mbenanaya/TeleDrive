@@ -28,6 +28,33 @@ interface StorageChannelDao {
     @Query("UPDATE storage_channels SET backupFolders = :folders WHERE chatId = :chatId")
     suspend fun setBackupFolders(chatId: Long, folders: String)
 
+    @Query("UPDATE storage_channels SET pausedBackupFolders = :folders WHERE chatId = :chatId")
+    suspend fun setPausedBackupFolders(chatId: Long, folders: String)
+
+    @Query("UPDATE storage_channels SET replacingBackupFolders = :folders WHERE chatId = :chatId")
+    suspend fun setReplacingBackupFolders(chatId: Long, folders: String)
+
+    @Query("UPDATE storage_channels SET backupPaused = :paused WHERE chatId = :chatId")
+    suspend fun setBackupPaused(chatId: Long, paused: Boolean)
+
+    @Query("SELECT chatId FROM storage_channels WHERE ownKey = 1")
+    suspend fun ownKeyChatIds(): List<Long>
+
+    @Query("UPDATE storage_channels SET ownKey = :ownKey WHERE chatId = :chatId")
+    suspend fun setOwnKey(chatId: Long, ownKey: Boolean)
+
+    @Query("SELECT chatId FROM storage_channels WHERE sharedKey = 1")
+    suspend fun sharedKeyChatIds(): List<Long>
+
+    @Query("UPDATE storage_channels SET sharedKey = 1 WHERE chatId = :chatId AND ownKey = 0")
+    suspend fun setSharedKey(chatId: Long)
+
+    @Query("UPDATE storage_channels SET sharedKey = 1 WHERE ownKey = 0 AND encryptUploads IS NULL")
+    suspend fun shareKeyWithUntouchedDrives()
+
+    @Query("UPDATE storage_channels SET encryptUploads = :encrypt WHERE chatId = :chatId")
+    suspend fun setEncryptUploads(chatId: Long, encrypt: Boolean?)
+
     @Query("UPDATE storage_channels SET remoteFileCount = :count WHERE chatId = :chatId")
     suspend fun setRemoteFileCount(chatId: Long, count: Int)
 

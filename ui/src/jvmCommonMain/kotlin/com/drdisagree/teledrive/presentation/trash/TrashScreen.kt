@@ -3,7 +3,9 @@ package com.drdisagree.teledrive.presentation.trash
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,8 +31,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -52,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.drdisagree.teledrive.domain.model.TrashItem
+import com.drdisagree.teledrive.presentation.components.glass.GlassSnackbarHost
 import com.drdisagree.teledrive.presentation.common.AppBackHandler
 import com.drdisagree.teledrive.presentation.common.CollectSnackbarMessages
 import com.drdisagree.teledrive.presentation.common.Formatters
@@ -62,6 +63,11 @@ import com.drdisagree.teledrive.presentation.components.CollectionShortcuts
 import com.drdisagree.teledrive.presentation.components.ConfirmDialog
 import com.drdisagree.teledrive.presentation.components.EmptyState
 import com.drdisagree.teledrive.presentation.components.FileThumbnail
+import com.drdisagree.teledrive.presentation.components.IconTooltip
+import com.drdisagree.teledrive.presentation.components.VerticalScrollbar
+import com.drdisagree.teledrive.presentation.components.glass.GlassScaffold
+import com.drdisagree.teledrive.presentation.components.glass.GlassToolbarItem
+import com.drdisagree.teledrive.presentation.components.glass.GlassToolbarTitle
 import com.drdisagree.teledrive.presentation.components.keyboardCollection
 import com.drdisagree.teledrive.presentation.components.keyboardCollectionItem
 import com.drdisagree.teledrive.presentation.components.liftedTopAppBarColors
@@ -151,75 +157,109 @@ fun TrashScreen(
         onClear = if (state.selectionMode) viewModel::clearSelection else null
     )
 
-    Scaffold(
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+    GlassScaffold(
+        snackbarHost = { GlassSnackbarHost(snackbarHostState) },
         topBar = {
             if (state.selectionMode) {
                 TopAppBar(
                     colors = liftedTopAppBarColors(lifted),
                     title = {
-                        Text(stringResource(Res.string.common_selection_count, state.selection.size))
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = viewModel::clearSelection) {
-                            Icon(
-                                Icons.Filled.Close,
-                                contentDescription = stringResource(Res.string.common_clear_selection)
+                        GlassToolbarTitle {
+                            Text(
+                                stringResource(
+                                    Res.string.common_selection_count,
+                                    state.selection.size
+                                )
                             )
                         }
                     },
-                    actions = {
-                        IconButton(
-                            onClick = {
-                                if (allSelected) viewModel.clearSelection() else viewModel.selectAll()
+                    navigationIcon = {
+                        GlassToolbarItem {
+                            IconTooltip(label = stringResource(Res.string.common_clear_selection)) {
+                                IconButton(onClick = viewModel::clearSelection) {
+                                    Icon(
+                                        Icons.Filled.Close,
+                                        contentDescription = stringResource(Res.string.common_clear_selection)
+                                    )
+                                }
                             }
-                        ) {
-                            Icon(
-                                imageVector = if (allSelected) {
-                                    Icons.Filled.Deselect
-                                } else {
-                                    Icons.Filled.SelectAll
-                                },
-                                contentDescription = if (allSelected) {
+                        }
+                    },
+                    actions = {
+                        GlassToolbarItem {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                val selectAllLabel = if (allSelected) {
                                     stringResource(Res.string.common_deselect_all)
                                 } else {
                                     stringResource(Res.string.common_select_all)
                                 }
-                            )
-                        }
-                        IconButton(onClick = viewModel::restoreSelected) {
-                            Icon(
-                                Icons.Filled.RestoreFromTrash,
-                                contentDescription = stringResource(Res.string.common_restore)
-                            )
-                        }
-                        IconButton(onClick = { confirmDeleteSelected = true }) {
-                            Icon(
-                                Icons.Filled.DeleteForever,
-                                contentDescription = stringResource(Res.string.common_delete_forever)
-                            )
+                                IconTooltip(label = selectAllLabel) {
+                                    IconButton(
+                                        onClick = {
+                                            if (allSelected) viewModel.clearSelection() else viewModel.selectAll()
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = if (allSelected) {
+                                                Icons.Filled.Deselect
+                                            } else {
+                                                Icons.Filled.SelectAll
+                                            },
+                                            contentDescription = selectAllLabel
+                                        )
+                                    }
+                                }
+                                IconTooltip(label = stringResource(Res.string.common_restore)) {
+                                    IconButton(onClick = viewModel::restoreSelected) {
+                                        Icon(
+                                            Icons.Filled.RestoreFromTrash,
+                                            contentDescription = stringResource(Res.string.common_restore)
+                                        )
+                                    }
+                                }
+                                IconTooltip(label = stringResource(Res.string.common_delete_forever)) {
+                                    IconButton(onClick = { confirmDeleteSelected = true }) {
+                                        Icon(
+                                            Icons.Filled.DeleteForever,
+                                            contentDescription = stringResource(Res.string.common_delete_forever)
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 )
             } else {
                 TopAppBar(
                     colors = liftedTopAppBarColors(lifted),
-                    title = { Text(stringResource(Res.string.trash)) },
+                    title = {
+                        GlassToolbarTitle { Text(stringResource(Res.string.trash)) }
+                    },
                     navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = stringResource(Res.string.common_back)
-                            )
+                        GlassToolbarItem {
+                            IconTooltip(label = stringResource(Res.string.common_back)) {
+                                IconButton(onClick = onBack) {
+                                    Icon(
+                                        Icons.AutoMirrored.Filled.ArrowBack,
+                                        contentDescription = stringResource(Res.string.common_back)
+                                    )
+                                }
+                            }
                         }
                     },
                     actions = {
                         if (state.items.isNotEmpty()) {
-                            IconButton(onClick = { confirmEmpty = true }) {
-                                Icon(
-                                    Icons.Filled.DeleteForever,
-                                    contentDescription = stringResource(Res.string.trash_empty_trash_action)
-                                )
+                            GlassToolbarItem {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconTooltip(label = stringResource(Res.string.trash_empty_trash_action)) {
+                                        IconButton(onClick = { confirmEmpty = true }) {
+                                            Icon(
+                                                Icons.Filled.DeleteForever,
+                                                contentDescription = stringResource(Res.string.trash_empty_trash_action)
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -238,125 +278,139 @@ fun TrashScreen(
                 },
                 modifier = Modifier.padding(padding)
             )
-            return@Scaffold
+            return@GlassScaffold
         }
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .fillMaxSize()
-                .keyboardCollection(keyboard, state.rows.size, shortcuts)
-                .then(dragSelect),
-            contentPadding = padding.add(horizontal = 12.dp, top = 12.dp, bottom = 12.dp)
-        ) {
-            itemsIndexed(
-                state.rows,
-                key = { _, row -> row.key }
-            ) { index, row ->
-                val item = row.item
-                val selected = row.selectable && item.id in state.selection
-                val expandLabel = stringResource(Res.string.common_expand)
-                val collapseLabel = stringResource(Res.string.common_collapse)
-                Row(
-                    modifier = Modifier
-                        .keyboardCollectionItem(keyboard, index)
-                        .animateItem()
-                        .fillMaxWidth()
-                        .padding(start = (row.depth * 20).dp)
-                        .clip(MaterialTheme.shapes.large)
-                        .background(
-                            if (selected) MaterialTheme.colorScheme.secondaryContainer
-                            else Color.Transparent
-                        )
-                        .semantics {
-                            if (selected) this.selected = true
-                            if (row.expandable) {
-                                if (row.expanded) {
-                                    collapse(collapseLabel) {
-                                        viewModel.toggleExpanded(item.id)
-                                        true
-                                    }
-                                } else {
-                                    expand(expandLabel) {
-                                        viewModel.toggleExpanded(item.id)
-                                        true
+        Box {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .keyboardCollection(keyboard, state.rows.size, shortcuts)
+                    .then(dragSelect),
+                contentPadding = padding.add(horizontal = 12.dp, top = 12.dp, bottom = 12.dp)
+            ) {
+                itemsIndexed(
+                    state.rows,
+                    key = { _, row -> row.key }
+                ) { index, row ->
+                    val item = row.item
+                    val selected = row.selectable && item.id in state.selection
+                    val expandLabel = stringResource(Res.string.common_expand)
+                    val collapseLabel = stringResource(Res.string.common_collapse)
+                    Row(
+                        modifier = Modifier
+                            .keyboardCollectionItem(keyboard, index)
+                            .animateItem()
+                            .fillMaxWidth()
+                            .padding(start = (row.depth * 20).dp)
+                            .clip(MaterialTheme.shapes.large)
+                            .background(
+                                if (selected) MaterialTheme.colorScheme.secondaryContainer
+                                else Color.Transparent
+                            )
+                            .semantics {
+                                if (selected) this.selected = true
+                                if (row.expandable) {
+                                    if (row.expanded) {
+                                        collapse(collapseLabel) {
+                                            viewModel.toggleExpanded(item.id)
+                                            true
+                                        }
+                                    } else {
+                                        expand(expandLabel) {
+                                            viewModel.toggleExpanded(item.id)
+                                            true
+                                        }
                                     }
                                 }
+                            }
+                            .combinedClickable(
+                                onClick = {
+                                    when {
+                                        state.selectionMode && row.selectable ->
+                                            viewModel.toggleSelection(item.id)
+
+                                        row.expandable -> viewModel.toggleExpanded(item.id)
+                                    }
+                                },
+                                onLongClickLabel = if (row.selectable) {
+                                    stringResource(Res.string.common_select)
+                                } else {
+                                    null
+                                },
+                                onLongClick = {
+                                    if (row.selectable) viewModel.toggleSelection(item.id)
+                                }
+                            )
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        when (item) {
+                            is TrashItem.File -> FileThumbnail(
+                                file = item.file,
+                                contentDescription = null,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(MaterialTheme.shapes.medium)
+                            )
+
+                            is TrashItem.Folder -> Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(MaterialTheme.shapes.medium)
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Folder,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
                             }
                         }
-                        .combinedClickable(
-                            onClick = {
-                                when {
-                                    state.selectionMode && row.selectable ->
-                                        viewModel.toggleSelection(item.id)
-
-                                    row.expandable -> viewModel.toggleExpanded(item.id)
-                                }
-                            },
-                            onLongClickLabel = if (row.selectable) {
-                                stringResource(Res.string.common_select)
-                            } else {
-                                null
-                            },
-                            onLongClick = {
-                                if (row.selectable) viewModel.toggleSelection(item.id)
-                            }
-                        )
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    when (item) {
-                        is TrashItem.File -> FileThumbnail(
-                            file = item.file,
-                            contentDescription = null,
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(MaterialTheme.shapes.medium)
-                        )
-
-                        is TrashItem.Folder -> Icon(
-                            imageVector = Icons.Filled.Folder,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    Spacer(Modifier.width(14.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = item.name,
-                            style = MaterialTheme.typography.bodyLarge,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = if (row.depth == 0) {
-                                stringResource(
-                                    Res.string.trash_trashed_at,
-                                    Formatters.dateTime(item.trashedAt)
-                                )
-                            } else {
-                                stringResource(Res.string.trash_restores_with_folder)
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    if (row.expandable) {
-                        IconButton(
-                            onClick = { viewModel.toggleExpanded(item.id) },
-                            modifier = Modifier.focusProperties { canFocus = false }
-                        ) {
-                            Icon(
-                                imageVector = if (row.expanded) {
-                                    Icons.Filled.ExpandLess
-                                } else {
-                                    Icons.Filled.ExpandMore
-                                },
-                                contentDescription = if (row.expanded) collapseLabel else expandLabel
+                        Spacer(Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = item.name,
+                                style = MaterialTheme.typography.bodyLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
+                            Text(
+                                text = if (row.depth == 0) {
+                                    stringResource(
+                                        Res.string.trash_trashed_at,
+                                        Formatters.dateTime(item.trashedAt)
+                                    )
+                                } else {
+                                    stringResource(Res.string.trash_restores_with_folder)
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (row.expandable) {
+                            val toggleLabel = if (row.expanded) collapseLabel else expandLabel
+                            IconTooltip(label = toggleLabel) {
+                                IconButton(
+                                    onClick = { viewModel.toggleExpanded(item.id) },
+                                    modifier = Modifier.focusProperties { canFocus = false }
+                                ) {
+                                    Icon(
+                                        imageVector = if (row.expanded) {
+                                            Icons.Filled.ExpandLess
+                                        } else {
+                                            Icons.Filled.ExpandMore
+                                        },
+                                        contentDescription = toggleLabel
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
+            VerticalScrollbar(listState, PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding()))
         }
     }
 

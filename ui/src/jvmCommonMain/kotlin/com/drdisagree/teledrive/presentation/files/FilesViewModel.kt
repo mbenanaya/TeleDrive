@@ -11,6 +11,7 @@ import com.drdisagree.teledrive.core.files.DeleteConsentRequest
 import com.drdisagree.teledrive.core.files.FileImporter
 import com.drdisagree.teledrive.core.files.ImportSource
 import com.drdisagree.teledrive.core.files.ImportedFile
+import com.drdisagree.teledrive.core.files.MergedFolders
 import com.drdisagree.teledrive.core.files.MimeTypes
 import com.drdisagree.teledrive.core.files.PendingShare
 import com.drdisagree.teledrive.domain.model.DriveFile
@@ -27,7 +28,10 @@ import com.drdisagree.teledrive.domain.repository.TrashRepository
 import com.drdisagree.teledrive.domain.usecase.MakeAvailableOfflineUseCase
 import com.drdisagree.teledrive.presentation.common.ListPosition
 import com.drdisagree.teledrive.presentation.common.UiText
+import com.drdisagree.teledrive.presentation.common.UserNotices
+import com.drdisagree.teledrive.presentation.common.folderPathOf
 import com.drdisagree.teledrive.presentation.common.toUiText
+import com.drdisagree.teledrive.presentation.components.FileInfoTarget
 import com.drdisagree.teledrive.presentation.components.GridZoomLevel
 import com.drdisagree.teledrive.presentation.components.SelectionCapabilities
 import com.drdisagree.teledrive.presentation.components.zoomedIn
@@ -47,22 +51,26 @@ import com.drdisagree.teledrive.resources.files_import_uploading_copied
 import com.drdisagree.teledrive.resources.files_import_uploading_duplicates
 import com.drdisagree.teledrive.resources.files_import_uploading_failed
 import com.drdisagree.teledrive.resources.files_import_uploading_restored
+import com.drdisagree.teledrive.resources.files_kept_offline_copies
 import com.drdisagree.teledrive.resources.files_moving_to_trash
 import com.drdisagree.teledrive.resources.files_queued_for_download
 import com.drdisagree.teledrive.resources.files_queued_for_upload
 import com.drdisagree.teledrive.resources.files_queued_partial
-import com.drdisagree.teledrive.resources.files_kept_offline_copies
 import com.drdisagree.teledrive.resources.files_removed_local_copies
 import com.drdisagree.teledrive.resources.files_root_name
 import com.drdisagree.teledrive.resources.files_share_needs_local
 import com.drdisagree.teledrive.resources.files_sync_result
+import com.drdisagree.teledrive.resources.message_folder_deleted
+import com.drdisagree.teledrive.resources.message_folder_merged
 import com.drdisagree.teledrive.resources.message_moved_count
 import com.drdisagree.teledrive.resources.message_moved_to_trash_count
 import com.drdisagree.teledrive.resources.message_nothing_to_download
 import com.drdisagree.teledrive.resources.note_not_editable
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
@@ -86,7 +94,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.time.Duration.Companion.milliseconds
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class FilesViewModel(
@@ -99,7 +106,9 @@ class FilesViewModel(
     private val fileImporter: FileImporter,
     private val pendingShare: PendingShare,
     private val makeAvailableOffline: MakeAvailableOfflineUseCase,
-    private val clipboard: FileClipboard
+    private val clipboard: FileClipboard,
+    private val notices: UserNotices,
+    private val mergedFolders: MergedFolders
 ) : ViewModel() {
 
     private val folderId: String? = savedStateHandle.toRoute<Route.Files>().folderId
@@ -130,8 +139,8 @@ class FilesViewModel(
     private val _shareRequests = MutableSharedFlow<ShareRequest>(extraBufferCapacity = 2)
     val shareRequests = _shareRequests.asSharedFlow()
 
-    private val _infoTarget = MutableStateFlow<DriveFile?>(null)
-    val infoTarget: StateFlow<DriveFile?> = _infoTarget.asStateFlow()
+    private val _infoTarget = MutableStateFlow<FileInfoTarget?>(null)
+    val infoTarget: StateFlow<FileInfoTarget?> = _infoTarget.asStateFlow()
 
     private val _copying = MutableStateFlow(false)
     val copying: StateFlow<Boolean> = _copying.asStateFlow()
@@ -168,13 +177,22 @@ class FilesViewModel(
 
     private val currentFolder: Flow<DriveFolder?> = folderFlow()
 
+    private val folderPath: Flow<List<DriveFolder>> =
+        folderId?.let(fileRepository::observeFolderPath) ?: flowOf(emptyList())
+
+    private val insideHidden: Flow<Boolean> = folderPath.map { path -> path.any { it.isHidden } }
+        .distinctUntilChanged()
+
+    private val insideArchived: Flow<Boolean> = folderPath.map { path -> path.any { it.isArchived } }
+        .distinctUntilChanged()
+
     private val querySpec: Flow<FileQuerySpec> =
-        combine(settingsRepository.preferences, currentFolder) { prefs, folder ->
+        combine(settingsRepository.preferences, insideHidden, insideArchived) { prefs, hidden, archived ->
             FileQuerySpec(
                 folderId = folderId,
                 filterByFolder = true,
-                showHidden = folder?.isHidden == true,
-                showArchived = folder?.isArchived == true,
+                showHidden = hidden,
+                showArchived = archived,
                 sortField = prefs.sortField,
                 sortDirection = prefs.sortDirection
             )
@@ -207,25 +225,27 @@ class FilesViewModel(
         settingsRepository.preferences,
         selectionCapabilities,
         folderSelection,
-        currentFolder,
-        combine(settingsRepository.preferences, currentFolder) { prefs, folder ->
-            prefs to folder
-        }.flatMapLatest { (prefs, folder) ->
+        combine(currentFolder, folderPath) { folder, path -> folder to path },
+        combine(settingsRepository.preferences, insideHidden, insideArchived) { prefs, hidden, archived ->
+            Triple(prefs, hidden, archived)
+        }.flatMapLatest { (prefs, hidden, archived) ->
             fileRepository.observeFolders(
                 parentId = folderId,
-                showHidden = folder?.isHidden == true,
-                showArchived = folder?.isArchived == true,
+                showHidden = hidden,
+                showArchived = archived,
                 sortField = prefs.sortField,
                 sortDirection = prefs.sortDirection
-            )
+            ).map { folders -> Triple(folders, hidden, archived) }
         }
-    ) { prefs: UserPreferences, selectionState, selectedFolders, folder, folders ->
+    ) { prefs: UserPreferences, selectionState, selectedFolders, location, listing ->
+        val (folder, path) = location
         val (selected, capabilities) = selectionState
+        val (folders, hidden, archived) = listing
         FilesUiState(
             folderId = folderId,
             folderName = folder?.name?.let(UiText::Plain)
                 ?: UiText.Resource(Res.string.files_root_name),
-            breadcrumbs = breadcrumbsFor(folder),
+            breadcrumbs = breadcrumbsFor(path),
             folders = folders,
             selection = selected,
             folderSelection = selectedFolders,
@@ -233,27 +253,39 @@ class FilesViewModel(
             gridSize = prefs.gridSize,
             sortField = prefs.sortField,
             sortDirection = prefs.sortDirection,
-            showHidden = prefs.showHiddenFiles,
+            showHidden = hidden,
+            showArchived = archived,
             loaded = true,
+            folderGone = folderId != null && (folder == null || folder.isTrashed),
             capabilities = capabilities
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), FilesUiState())
+
+    private var folderGoneNoticed = false
+
+    suspend fun onFolderGone(): String? {
+        val survivor = folderId
+            ?.let(mergedFolders::survivorOf)
+            ?.takeIf { id -> fileRepository.getFolder(id)?.isTrashed == false }
+        if (!folderGoneNoticed) {
+            folderGoneNoticed = true
+            notices.post(
+                UiText.Resource(
+                    if (survivor != null) Res.string.message_folder_merged
+                    else Res.string.message_folder_deleted
+                )
+            )
+        }
+        return survivor
+    }
 
     private fun folderFlow(): Flow<DriveFolder?> =
         folderId?.let { fileRepository.observeFolder(it) }
             ?: MutableStateFlow<DriveFolder?>(null)
 
-    private suspend fun breadcrumbsFor(folder: DriveFolder?): List<FolderCrumb> {
-        val trail = ArrayDeque<FolderCrumb>()
-        var current = folder
-        var guard = 0
-        while (current != null && guard++ < MAX_BREADCRUMB_DEPTH) {
-            trail.addFirst(FolderCrumb(current.id, UiText.Plain(current.name)))
-            current = current.parentId?.let { fileRepository.getFolder(it) }
-        }
-        trail.addFirst(FolderCrumb(null, UiText.Resource(Res.string.files_root_name)))
-        return trail.toList()
-    }
+    private fun breadcrumbsFor(path: List<DriveFolder>): List<FolderCrumb> =
+        listOf(FolderCrumb(null, UiText.Resource(Res.string.files_root_name))) +
+                path.map { FolderCrumb(it.id, UiText.Plain(it.name)) }
 
     fun toggleSelection(fileId: String) {
         _allSelected.update { false }
@@ -295,6 +327,7 @@ class FilesViewModel(
     }
 
     fun selectRange(fileIds: List<String>, folderIds: List<String>) {
+        rangeJob?.cancel()
         _allSelected.update { false }
         _clickSelection.update { false }
         selection.update { fileIds.toSet() }
@@ -307,6 +340,7 @@ class FilesViewModel(
 
     fun extendRangeSelection(fileIds: List<String>, folderIds: List<String>) {
         val base = rangeBase ?: return
+        rangeJob?.cancel()
         _allSelected.update { false }
         _clickSelection.update { false }
         selection.update { base.first + fileIds }
@@ -315,6 +349,28 @@ class FilesViewModel(
 
     fun endRangeSelection() {
         rangeBase = null
+    }
+
+    private var rangeJob: Job? = null
+
+    fun selectPositions(positions: IntRange, folders: List<DriveFolder>, extend: Boolean) {
+        val base = if (extend) rangeBase ?: return else null
+        val folderIds = positions.filter { it in folders.indices }.map { folders[it].id }
+        val from = (positions.first - folders.size).coerceAtLeast(0)
+        val to = positions.last - folders.size + 1
+        rangeJob?.cancel()
+        rangeJob = viewModelScope.launch {
+            val all = fileRepository.fileIds(querySpec.first())
+            val fileIds = if (to <= from) {
+                emptyList()
+            } else {
+                all.subList(from.coerceAtMost(all.size), to.coerceAtMost(all.size))
+            }
+            _allSelected.update { false }
+            _clickSelection.update { false }
+            selection.update { base?.first.orEmpty() + fileIds }
+            folderSelection.update { base?.second.orEmpty() + folderIds }
+        }
     }
 
     fun zoomIn() = applyZoom(GridZoomLevel::zoomedIn)
@@ -500,6 +556,11 @@ class FilesViewModel(
         }
     }
 
+    fun setFolderIcon(id: String, icon: String?) {
+        clearSelection()
+        viewModelScope.launch { fileRepository.setFolderIcon(id, icon) }
+    }
+
     fun moveSelected(targetFolderId: String?) {
         val ids = selection.value.toList()
         val folderIds = folderSelection.value.toList()
@@ -515,6 +576,10 @@ class FilesViewModel(
         clipboard.cut(items)
         _messages.tryEmit(UiText.Resource(Res.string.files_cut_count, total))
     }
+
+    val canPaste: StateFlow<Boolean> = clipboard.items
+        .map { it != null }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     fun paste() {
         val items = clipboard.take() ?: return
@@ -604,10 +669,11 @@ class FilesViewModel(
                         val kept = result.value.keptOffline
                         _messages.tryEmit(
                             if (kept > 0 && result.value.deletedCount == 0) {
-                                UiText.Resource(Res.string.files_kept_offline_copies, kept)
+                                UiText.PluralResource(Res.plurals.files_kept_offline_copies, kept, kept)
                             } else {
-                                UiText.Resource(
-                                    Res.string.files_removed_local_copies,
+                                UiText.PluralResource(
+                                    Res.plurals.files_removed_local_copies,
+                                    result.value.deletedCount,
                                     result.value.deletedCount
                                 )
                             }
@@ -662,18 +728,30 @@ class FilesViewModel(
         }
     }
 
-    fun mergeIntoExistingFolders() {
-        val conflict = _folderConflict.getAndUpdate { null } ?: return
-        importScope.launch { runImport(conflict.sources, conflict.target) }
+    fun mergeIntoExistingFolders() = resolveFolderConflict(FolderConflictChoice.MERGE)
+
+    fun keepBothFolders() = resolveFolderConflict(FolderConflictChoice.KEEP_BOTH)
+
+    private fun resolveFolderConflict(choice: FolderConflictChoice) {
+        val size = _folderConflict.value?.names?.size ?: return
+        resolveFolderConflicts(List(size) { choice })
     }
 
-    fun keepBothFolders() {
+    fun resolveFolderConflicts(choices: List<FolderConflictChoice>) {
         val conflict = _folderConflict.getAndUpdate { null } ?: return
-        val sources = conflict.sources.map { source ->
+        val choiceOf = conflict.names.zip(choices).toMap()
+        val sources = conflict.sources.mapNotNull { source ->
             val top = source.relativeFolder.substringBefore('/')
-            val replacement = conflict.renamed[top] ?: return@map source
-            source.copy(relativeFolder = replacement + source.relativeFolder.removePrefix(top))
+            when (choiceOf[top]) {
+                FolderConflictChoice.SKIP -> null
+                FolderConflictChoice.KEEP_BOTH -> conflict.renamed[top]
+                    ?.let { source.copy(relativeFolder = it + source.relativeFolder.removePrefix(top)) }
+                    ?: source
+
+                FolderConflictChoice.MERGE, null -> source
+            }
         }
+        if (sources.isEmpty()) return
         importScope.launch { runImport(sources, conflict.target) }
     }
 
@@ -753,14 +831,24 @@ class FilesViewModel(
     fun keepBothFiles() = resolveFileConflict(replace = false)
 
     private fun resolveFileConflict(replace: Boolean) {
+        val size = _fileConflict.value?.pending?.size ?: return
+        val choice = if (replace) FileConflictChoice.REPLACE else FileConflictChoice.KEEP_BOTH
+        resolveFileConflicts(List(size) { choice })
+    }
+
+    fun resolveFileConflicts(choices: List<FileConflictChoice>) {
         val conflict = _fileConflict.getAndUpdate { null } ?: return
         importScope.launch {
-            if (replace) {
-                trashRepository.moveFilesToTrash(
-                    conflict.pending.flatMap { it.clashingIds }.distinct()
-                )
-            }
-            val outcomes = conflict.pending.map { uploadImported(it.file, it.destination) }
+            val decided = conflict.pending.zip(choices)
+            decided.filter { it.second == FileConflictChoice.SKIP }
+                .forEach { (pending, _) -> fileImporter.discard(pending.file) }
+            val replaced = decided.filter { it.second == FileConflictChoice.REPLACE }
+                .flatMap { (pending, _) -> pending.clashingIds }
+                .distinct()
+            if (replaced.isNotEmpty()) trashRepository.moveFilesToTrash(replaced)
+            val outcomes = decided.filter { it.second != FileConflictChoice.SKIP }
+                .map { (pending, _) -> uploadImported(pending.file, pending.destination) }
+            if (outcomes.isEmpty()) return@launch
             _messages.tryEmit(
                 importSummary(
                     imported = outcomes.count { it == ImportOutcome.IMPORTED },
@@ -844,8 +932,6 @@ class FilesViewModel(
         }
     }
 
-    fun showInfo(file: DriveFile) = _infoTarget.update { file }
-
     fun showInfoForSelection() {
         val fileId = selection.value.singleOrNull()
         val folderId = folderSelection.value.singleOrNull()
@@ -853,7 +939,8 @@ class FilesViewModel(
             when {
                 fileId != null ->
                     fileRepository.getFiles(listOf(fileId)).firstOrNull()?.let { file ->
-                        _infoTarget.update { file }
+                        val path = fileRepository.folderPathOf(file.folderId)
+                        _infoTarget.update { FileInfoTarget(file, path) }
                     }
 
                 folderId != null ->
@@ -875,6 +962,5 @@ class FilesViewModel(
 
     companion object {
         private const val MIN_REFRESH_VISIBLE_MS = 700L
-        private const val MAX_BREADCRUMB_DEPTH = 64
     }
 }

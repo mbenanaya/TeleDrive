@@ -5,6 +5,7 @@ import android.os.Environment
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
@@ -35,11 +36,15 @@ import com.drdisagree.teledrive.presentation.common.shareLocalFiles
 import com.drdisagree.teledrive.presentation.components.FileSystemFolderPickerDialog
 import com.drdisagree.teledrive.presentation.components.FolderListResult
 import com.drdisagree.teledrive.presentation.components.LocalFolderItem
+import com.drdisagree.teledrive.presentation.components.glass.GlassBackdrop
+import com.drdisagree.teledrive.presentation.components.glass.LocalGlassDialogBackdrop
+import com.drdisagree.teledrive.presentation.components.glass.LocalGlassDialogBackdropSlot
 import com.drdisagree.teledrive.presentation.theme.TeleDriveTheme
+import java.io.File
+import kotlin.concurrent.thread
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
-import java.io.File
 
 @Composable
 fun ProvidePlatformActions(content: @Composable () -> Unit) {
@@ -59,6 +64,7 @@ fun ProvidePlatformActions(content: @Composable () -> Unit) {
     val telegramLinkOpener = remember(context) { AndroidTelegramLinkOpener(context) }
 
     var activeFolderPickerCallback by remember { mutableStateOf<((PickResult) -> Unit)?>(null) }
+    val dialogBackdrop = remember { mutableStateOf<GlassBackdrop?>(null) }
 
     val folderCallback = remember { CallbackHolder<PickResult>() }
     val folderLauncher = rememberLauncherForActivityResult(
@@ -99,6 +105,36 @@ fun ProvidePlatformActions(content: @Composable () -> Unit) {
         }
     }
 
+    val imageCallback = remember { CallbackHolder<PickResult>() }
+    val imageLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri == null) {
+            imageCallback.fire(PickResult.Canceled)
+        } else {
+            thread {
+                val copy = File(context.cacheDir, "$PICKED_IMAGES_DIR/${System.currentTimeMillis()}")
+                val copied = runCatching {
+                    copy.parentFile?.mkdirs()
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        copy.outputStream().use { output -> input.copyTo(output) }
+                    } != null
+                }.getOrDefault(false)
+                imageCallback.fire(
+                    if (copied) PickResult.Picked(copy.absolutePath) else PickResult.Unreadable
+                )
+            }
+        }
+    }
+    val imagePicker = remember {
+        ImagePicker { onPicked ->
+            imageCallback.arm(onPicked)
+            imageLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
+        }
+    }
+
     val multiCallback = remember { CallbackHolder<List<String>>() }
     val multiLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
@@ -115,6 +151,8 @@ fun ProvidePlatformActions(content: @Composable () -> Unit) {
             shareLocalFiles(context, paths, mimeType, chooserTitle)
         }
     }
+
+    val imageClipboard = remember(context) { AndroidImageClipboard(context.applicationContext) }
 
     val consentCallback = remember { CallbackHolder<Boolean>() }
     val consentLauncher = rememberLauncherForActivityResult(
@@ -187,57 +225,70 @@ fun ProvidePlatformActions(content: @Composable () -> Unit) {
         LocalTelegramLinkOpener provides telegramLinkOpener,
         LocalFolderPicker provides folderPicker,
         LocalFilePicker provides filePicker,
+        LocalImagePicker provides imagePicker,
         LocalMultiFilePicker provides multiFilePicker,
         LocalFileSharer provides fileSharer,
+        LocalImageClipboard provides imageClipboard,
         LocalDeleteConsentLauncher provides deleteConsentLauncher,
         LocalPermissionRequester provides permissionRequester,
         LocalSystemScreens provides systemScreens,
         LocalDeviceOwnerGate provides deviceOwnerGate,
         LocalAppVersion provides BuildConfig.VERSION_NAME,
         LocalPlatformScreens provides AndroidPlatformScreens,
-        LocalPlatformCapabilities provides capabilities
+        LocalPlatformCapabilities provides capabilities,
+        LocalLauncherIconOptions provides AndroidLauncherIconOptions.takeUnless { capabilities.usesRemoteControl },
+        LocalGlassDialogBackdropSlot provides dialogBackdrop
     ) {
         content()
 
         activeFolderPickerCallback?.let { callback ->
-            TeleDriveTheme(darkTheme = darkTheme, dynamicColor = prefs.dynamicColor) {
-                FileSystemFolderPickerDialog(
-                    rootPath = externalStorageRoot,
-                    listSubfolders = { path ->
-                        withContext(Dispatchers.IO) {
-                            val dir = File(path)
-                            val javaFiles = runCatching { dir.listFiles() }.getOrNull()
-                            if (javaFiles == null) {
-                                FolderListResult.Unreadable
-                            } else {
-                                val items = javaFiles.filter { it.isDirectory }
-                                    .sortedBy { it.name.lowercase() }
-                                    .map { LocalFolderItem(it.name, it.absolutePath) }
-                                FolderListResult.Success(items)
+            TeleDriveTheme(
+                darkTheme = darkTheme,
+                themeColor = prefs.themeColor,
+                themeStyle = prefs.themeStyle,
+                pureBlack = prefs.pureBlack
+            ) {
+                CompositionLocalProvider(LocalGlassDialogBackdrop provides dialogBackdrop.value) {
+                    FileSystemFolderPickerDialog(
+                        rootPath = externalStorageRoot,
+                        listSubfolders = { path ->
+                            withContext(Dispatchers.IO) {
+                                val dir = File(path)
+                                val javaFiles = runCatching { dir.listFiles() }.getOrNull()
+                                if (javaFiles == null) {
+                                    FolderListResult.Unreadable
+                                } else {
+                                    val items = javaFiles.filter { it.isDirectory }
+                                        .sortedBy { it.name.lowercase() }
+                                        .map { LocalFolderItem(it.name, it.absolutePath) }
+                                    FolderListResult.Success(items)
+                                }
                             }
+                        },
+                        createSubfolder = { parentPath, name ->
+                            withContext(Dispatchers.IO) {
+                                runCatching { File(parentPath, name).mkdir() }.getOrDefault(false)
+                            }
+                        },
+                        onUseSaf = {
+                            val cb = callback
+                            activeFolderPickerCallback = null
+                            folderCallback.arm(cb)
+                            folderLauncher.launch(null)
+                        },
+                        onConfirm = { path ->
+                            activeFolderPickerCallback = null
+                            callback(PickResult.Picked(path))
+                        },
+                        onDismiss = {
+                            activeFolderPickerCallback = null
+                            callback(PickResult.Canceled)
                         }
-                    },
-                    createSubfolder = { parentPath, name ->
-                        withContext(Dispatchers.IO) {
-                            runCatching { File(parentPath, name).mkdir() }.getOrDefault(false)
-                        }
-                    },
-                    onUseSaf = {
-                        val cb = callback
-                        activeFolderPickerCallback = null
-                        folderCallback.arm(cb)
-                        folderLauncher.launch(null)
-                    },
-                    onConfirm = { path ->
-                        activeFolderPickerCallback = null
-                        callback(PickResult.Picked(path))
-                    },
-                    onDismiss = {
-                        activeFolderPickerCallback = null
-                        callback(PickResult.Canceled)
-                    }
-                )
+                    )
+                }
             }
         }
     }
 }
+
+private const val PICKED_IMAGES_DIR = "picked-images"

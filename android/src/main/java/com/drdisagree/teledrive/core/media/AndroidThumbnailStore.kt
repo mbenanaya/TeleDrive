@@ -4,13 +4,17 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.pdf.PdfRenderer
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.media.MediaMetadataRetriever
 import android.media.ThumbnailUtils
 import android.os.Build
+import android.os.ParcelFileDescriptor
 import android.util.Size
 import com.drdisagree.teledrive.core.crypto.CryptoKeys
+import com.drdisagree.teledrive.core.crypto.DriveKeys
 import com.drdisagree.teledrive.core.crypto.StreamCrypto
 import com.drdisagree.teledrive.core.crypto.WrappedKeyRepository
 import com.drdisagree.teledrive.core.files.MimeTypes
@@ -22,9 +26,16 @@ import com.drdisagree.teledrive.data.local.dao.ThumbnailDao
 import com.drdisagree.teledrive.data.local.entity.FileEntity
 import com.drdisagree.teledrive.data.local.entity.ThumbnailEntity
 import com.drdisagree.teledrive.domain.repository.SettingsRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
 
@@ -39,30 +50,71 @@ class AndroidThumbnailStore(
     private val telegramClient: TelegramClient,
     private val streamCrypto: StreamCrypto,
     private val wrappedKeyRepository: WrappedKeyRepository,
-    private val settingsRepository: SettingsRepository
+    private val driveKeys: DriveKeys,
+    private val settingsRepository: SettingsRepository,
+    private val streamedFrameSource: StreamedFrameSource
 ) : ThumbnailStore {
 
     private val generationSemaphore = Semaphore(3)
+    private val sealLocks = Array(SEAL_LOCK_STRIPES) { Mutex() }
+
+    init {
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            runCatching { migratePlaintextThumbnails() }
+        }
+    }
+
+    private suspend fun migratePlaintextThumbnails() {
+        if (!settingsRepository.preferences.first().encryptThumbnails) return
+        thumbnailDao.plaintext().forEach { sealInPlace(it.fileId) }
+    }
+
+    private suspend fun sealInPlace(fileId: String) = sealLock(fileId).withLock {
+        val current = thumbnailDao.byFileId(fileId)?.takeUnless { it.encrypted } ?: return@withLock
+        val file = File(current.path)
+        if (!file.exists()) {
+            thumbnailDao.delete(fileId)
+            return@withLock
+        }
+        val sealed = streamCrypto.encryptBytes(thumbnailKey(), file.readBytes())
+        runCatching { file.writeBytes(sealed) }.onSuccess {
+            thumbnailDao.upsert(current.copy(encrypted = true, sizeBytes = sealed.size.toLong()))
+        }
+    }
+
+    private fun sealLock(fileId: String): Mutex =
+        sealLocks[Math.floorMod(fileId.hashCode(), sealLocks.size)]
 
     override suspend fun thumbnailBytes(fileId: String): ByteArray? {
         if (!settingsRepository.preferences.first().linkPreviews && isNote(fileId)) {
             thumbnailDao.delete(fileId)
             return null
         }
-        thumbnailDao.byFileId(fileId)?.let { cached ->
-            val file = File(cached.path)
-            if (file.exists()) {
-                thumbnailDao.touch(fileId, System.currentTimeMillis())
-                val raw = file.readBytes()
-                return if (cached.encrypted) {
-                    runCatching {
-                        streamCrypto.decryptBytes(thumbnailKey(), raw)
-                    }.getOrNull()
-                } else raw
+        sealLock(fileId).withLock {
+            thumbnailDao.byFileId(fileId)?.let { cached ->
+                val file = File(cached.path)
+                if (file.exists()) {
+                    thumbnailDao.touch(fileId, System.currentTimeMillis())
+                    val raw = file.readBytes()
+                    return if (cached.encrypted) {
+                        runCatching {
+                            streamCrypto.decryptBytes(thumbnailKey(), raw)
+                        }.getOrNull()
+                    } else raw
+                }
+                thumbnailDao.delete(fileId)
             }
-            thumbnailDao.delete(fileId)
         }
-        return generationSemaphore.withPermit { generate(fileId) }
+        return generationSemaphore.withPermit { generate(fileId) } ?: streamedThumbnail(fileId)
+    }
+
+    private suspend fun streamedThumbnail(fileId: String): ByteArray? {
+        val entity = fileDao.byId(fileId) ?: return null
+        if (entity.localPath?.let { File(it).exists() } == true) return null
+        val frame = streamedFrameSource.grab(entity) { source ->
+            withContext(Dispatchers.IO) { streamedVideoFrame(source) }
+        } ?: return null
+        return save(fileId, toJpeg(frame))
     }
 
     override suspend fun uploadThumbnailFile(fileId: String): File? {
@@ -77,6 +129,15 @@ class AndroidThumbnailStore(
         }.getOrNull()
     }
 
+    override suspend fun telegramThumbnailFile(fileId: String): File? {
+        val bytes = thumbnailBytes(fileId) ?: return null
+        val jpeg = decodeBytesThumbnail(bytes, TELEGRAM_EDGE)?.let(::toJpeg)
+            ?.takeIf { it.size <= TELEGRAM_MAX_BYTES }
+            ?: return null
+        val dir = File(context.cacheDir, "upload-thumbs").apply { mkdirs() }
+        return runCatching { File(dir, "$fileId.tg.jpg").apply { writeBytes(jpeg) } }.getOrNull()
+    }
+
     private suspend fun isNote(fileId: String): Boolean =
         fileDao.byId(fileId)?.let { MimeTypes.isText(it.mimeType) } == true
 
@@ -86,8 +147,8 @@ class AndroidThumbnailStore(
             val file = File(path)
             when {
                 !file.exists() -> null
-                MimeTypes.isText(entity.mimeType) -> linkThumbnail(file)
-                else -> decodeThumbnail(file, entity.mimeType)
+                MimeTypes.isText(entity.mimeType) -> if (entity.isEncrypted) null else linkThumbnail(file)
+                else -> decodeThumbnail(file, entity.mimeType, entity.name)
             }
         }
 
@@ -108,14 +169,18 @@ class AndroidThumbnailStore(
         if (hasThumbnail(fileId)) return
         val entity = fileDao.byId(fileId) ?: return
         generationSemaphore.withPermit {
-            val bitmap = decodeThumbnail(plain, entity.mimeType) ?: return@withPermit
+            val bitmap = decodeThumbnail(plain, entity.mimeType, entity.name) ?: return@withPermit
             save(fileId, toJpeg(bitmap))
         }
     }
 
     override suspend fun storeFromStream(fileId: String, parts: List<MediaPart>, encrypted: Boolean) {
         if (hasThumbnail(fileId)) return
-        val key = if (encrypted) wrappedKeyRepository.get(CryptoKeys.CONTENT) ?: return else null
+        val key = if (encrypted) {
+            driveKeys.get(fileDao.byId(fileId)?.chatId) ?: return
+        } else {
+            null
+        }
         generationSemaphore.withPermit {
             val frame = PartedMediaByteSource(telegramClient, streamCrypto, parts, encrypted, key)
                 .use { source -> runCatching { streamedVideoFrame(source) }.getOrNull() }
@@ -137,10 +202,10 @@ class AndroidThumbnailStore(
         }
     }
 
-    private fun scaledToFit(frame: Bitmap): Bitmap {
+    private fun scaledToFit(frame: Bitmap, maxEdge: Int = MAX_DIMENSION): Bitmap {
         val longest = maxOf(frame.width, frame.height)
-        if (longest <= MAX_DIMENSION) return frame
-        val scale = MAX_DIMENSION.toFloat() / longest
+        if (longest <= maxEdge) return frame
+        val scale = maxEdge.toFloat() / longest
         val scaled = Bitmap.createScaledBitmap(
             frame,
             (frame.width * scale).toInt().coerceAtLeast(1),
@@ -194,14 +259,57 @@ class AndroidThumbnailStore(
         return File(imagePath).takeIf { it.exists() }?.let(::decodeImageThumbnail)
     }
 
-    private fun decodeThumbnail(file: File, mimeType: String): Bitmap? = runCatching {
-        when {
-            MimeTypes.isImage(mimeType) -> decodeImageThumbnail(file)
-            MimeTypes.isVideo(mimeType) -> decodeVideoThumbnail(file)
-            MimeTypes.isApk(mimeType, file.name) -> decodeApkIcon(file)
-            else -> null
+    private fun decodeThumbnail(file: File, mimeType: String, fileName: String): Bitmap? =
+        runCatching {
+            when {
+                MimeTypes.isImage(mimeType) -> decodeImageThumbnail(file)
+                MimeTypes.isVideo(mimeType) -> decodeVideoThumbnail(file)
+                MimeTypes.isApk(mimeType, fileName) -> decodeApkIcon(file)
+                MimeTypes.isPdf(mimeType) -> decodePdfThumbnail(file)
+                MimeTypes.isAudio(mimeType) -> decodeAudioArtwork(file)
+                ThumbnailSupport.hasEmbeddedPreview(fileName) ->
+                    EmbeddedPreview.extract(file, fileName)?.let(::decodeBytesThumbnail)
+                else -> null
+            }
+        }.getOrNull()
+
+    private fun decodePdfThumbnail(file: File): Bitmap? =
+        ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
+            PdfRenderer(descriptor).use { renderer ->
+                if (renderer.pageCount <= 0) return null
+                renderer.openPage(0).use { page ->
+                    val scale = MAX_DIMENSION.toFloat() / maxOf(page.width, page.height, 1)
+                    Bitmap.createBitmap(
+                        (page.width * scale).toInt().coerceAtLeast(1),
+                        (page.height * scale).toInt().coerceAtLeast(1),
+                        Bitmap.Config.ARGB_8888
+                    ).apply {
+                        eraseColor(Color.WHITE)
+                        page.render(this, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    }
+                }
+            }
         }
-    }.getOrNull()
+
+    private fun decodeAudioArtwork(file: File): Bitmap? {
+        val retriever = MediaMetadataRetriever()
+        val picture = try {
+            retriever.setDataSource(file.absolutePath)
+            retriever.embeddedPicture
+        } finally {
+            retriever.release()
+        }
+        return picture?.let(::decodeBytesThumbnail)
+    }
+
+    private fun decodeBytesThumbnail(bytes: ByteArray, maxEdge: Int = MAX_DIMENSION): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val sample = maxOf(1, maxOf(bounds.outWidth, bounds.outHeight) / maxEdge)
+        val options = BitmapFactory.Options().apply { inSampleSize = sample }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+            ?.let { scaledToFit(it, maxEdge) }
+    }
 
     private fun decodeApkIcon(file: File): Bitmap? {
         val bitmapFromPm = runCatching {
@@ -280,7 +388,7 @@ class AndroidThumbnailStore(
         val path = readyPath ?: return null
         val rawBytes = runCatching { File(path).readBytes() }.getOrNull() ?: return null
         return if (entity.isEncrypted) {
-            val key = wrappedKeyRepository.get(CryptoKeys.CONTENT) ?: return null
+            val key = driveKeys.get(entity.chatId) ?: return null
             runCatching { streamCrypto.decryptBytes(key, rawBytes) }.getOrNull()
         } else {
             rawBytes
@@ -301,7 +409,10 @@ class AndroidThumbnailStore(
 
     companion object {
         private const val LINK_NOTE_LIMIT = 8L * 1024
+        private const val SEAL_LOCK_STRIPES = 16
         private const val MAX_DIMENSION = 512
         private const val JPEG_QUALITY = 82
+        private const val TELEGRAM_EDGE = 320
+        private const val TELEGRAM_MAX_BYTES = 200 * 1024
     }
 }

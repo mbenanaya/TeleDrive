@@ -3,6 +3,135 @@ package com.drdisagree.teledrive.data.local.database
 import androidx.room.migration.Migration
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.execSQL
+import com.drdisagree.teledrive.core.files.MimeTypes
+import com.drdisagree.teledrive.data.local.NameSortKey
+import com.drdisagree.teledrive.domain.model.FileCategory
+
+val MIGRATION_28_29 = object : Migration(28, 29) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL(
+            "ALTER TABLE `folder_tombstones` ADD COLUMN `pendingPublish` INTEGER NOT NULL DEFAULT 0"
+        )
+    }
+}
+
+val MIGRATION_27_28 = object : Migration(27, 28) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("ALTER TABLE `files` ADD COLUMN `nameKey` TEXT NOT NULL DEFAULT ''")
+        val names = connection.prepare("SELECT id, name FROM files").use { statement ->
+            buildList { while (statement.step()) add(statement.getText(0) to statement.getText(1)) }
+        }
+        connection.prepare("UPDATE files SET nameKey = ? WHERE id = ?").use { statement ->
+            names.forEach { (id, name) ->
+                statement.bindText(1, NameSortKey.of(name))
+                statement.bindText(2, id)
+                statement.step()
+                statement.reset()
+            }
+        }
+    }
+}
+
+val MIGRATION_26_27 = object : Migration(26, 27) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL(
+            "CREATE TABLE IF NOT EXISTS `playback_positions` (`fileId` TEXT NOT NULL, " +
+                    "`positionMs` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`fileId`))"
+        )
+    }
+}
+
+val MIGRATION_25_26 = object : Migration(25, 26) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL(
+            "ALTER TABLE `storage_channels` ADD COLUMN `sharedKey` INTEGER NOT NULL DEFAULT 0"
+        )
+        connection.execSQL(
+            "UPDATE `storage_channels` SET `sharedKey` = 1 WHERE `ownKey` = 0 AND `chatId` IN " +
+                    "(SELECT `chatId` FROM `files` WHERE `isEncrypted` = 1)"
+        )
+    }
+}
+
+val MIGRATION_24_25 = object : Migration(24, 25) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL(
+            "ALTER TABLE `storage_channels` ADD COLUMN `ownKey` INTEGER NOT NULL DEFAULT 0"
+        )
+        connection.execSQL("ALTER TABLE `storage_channels` ADD COLUMN `encryptUploads` INTEGER")
+    }
+}
+
+val MIGRATION_23_24 = object : Migration(23, 24) {
+    override fun migrate(connection: SQLiteConnection) {
+        val changes = mutableListOf<Pair<String, String>>()
+        connection.prepare("SELECT `id`, `name`, `mimeType`, `category` FROM `files`").use { rows ->
+            while (rows.step()) {
+                val category = FileCategory.fromMimeType(rows.getText(2), rows.getText(1)).name
+                if (category != rows.getText(3)) changes += rows.getText(0) to category
+            }
+        }
+        connection.prepare("UPDATE `files` SET `category` = ? WHERE `id` = ?").use { update ->
+            changes.forEach { (id, category) ->
+                update.bindText(1, category)
+                update.bindText(2, id)
+                update.step()
+                update.reset()
+            }
+        }
+    }
+}
+
+val MIGRATION_22_23 = object : Migration(22, 23) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("ALTER TABLE `folders` ADD COLUMN `icon` TEXT")
+    }
+}
+
+val MIGRATION_21_22 = object : Migration(21, 22) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL(
+            "ALTER TABLE `storage_channels` ADD COLUMN `backupPaused` INTEGER NOT NULL DEFAULT 0"
+        )
+    }
+}
+
+val MIGRATION_20_21 = object : Migration(20, 21) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("ALTER TABLE `folder_tombstones` ADD COLUMN `mergedInto` TEXT")
+    }
+}
+
+val MIGRATION_19_20 = object : Migration(19, 20) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL(
+            "ALTER TABLE `storage_channels` ADD COLUMN `replacingBackupFolders` TEXT NOT NULL DEFAULT ''"
+        )
+    }
+}
+
+val MIGRATION_18_19 = object : Migration(18, 19) {
+    override fun migrate(connection: SQLiteConnection) {
+        MimeTypes.byExtension.forEach { (extension, mimeType) ->
+            connection.execSQL(
+                "UPDATE `files` SET `mimeType` = '$mimeType', " +
+                        "`category` = '${FileCategory.fromMimeType(mimeType).name}' " +
+                        "WHERE `mimeType` IN ('${MimeTypes.GENERIC}', " +
+                        "'application/x-troff-msvideo') " +
+                        "AND LOWER(`name`) LIKE '%.$extension'"
+            )
+        }
+    }
+}
+
+val MIGRATION_17_18 = object : Migration(17, 18) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL(
+            "ALTER TABLE `storage_channels` ADD COLUMN `pausedBackupFolders` TEXT NOT NULL DEFAULT ''"
+        )
+    }
+}
 
 val MIGRATION_16_17 = object : Migration(16, 17) {
     override fun migrate(connection: SQLiteConnection) {

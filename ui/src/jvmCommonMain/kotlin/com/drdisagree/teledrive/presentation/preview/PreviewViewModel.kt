@@ -4,8 +4,29 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
+import com.drdisagree.teledrive.core.common.AppResult
+import com.drdisagree.teledrive.core.files.DeleteConsentRequest
+import com.drdisagree.teledrive.core.files.MimeTypes
+import com.drdisagree.teledrive.core.media.LocalStreamServer
+import com.drdisagree.teledrive.core.media.MediaSourceFactory
+import com.drdisagree.teledrive.domain.model.DriveFile
+import com.drdisagree.teledrive.domain.model.FileCategory
+import com.drdisagree.teledrive.domain.model.FileQuerySpec
+import com.drdisagree.teledrive.domain.model.FileSortField
+import com.drdisagree.teledrive.domain.model.LinkMetadata
+import com.drdisagree.teledrive.domain.model.SortDirection
+import com.drdisagree.teledrive.domain.repository.FileRepository
+import com.drdisagree.teledrive.domain.repository.PlaybackPositionRepository
+import com.drdisagree.teledrive.domain.repository.SettingsRepository
+import com.drdisagree.teledrive.domain.repository.TransferRepository
+import com.drdisagree.teledrive.domain.repository.TrashRepository
+import com.drdisagree.teledrive.presentation.common.UiText
+import com.drdisagree.teledrive.presentation.common.UserNotices
+import com.drdisagree.teledrive.presentation.common.toUiText
+import com.drdisagree.teledrive.presentation.navigation.Route
 import com.drdisagree.teledrive.resources.Res
 import com.drdisagree.teledrive.resources.message_download_queued
+import com.drdisagree.teledrive.resources.message_file_deleted
 import com.drdisagree.teledrive.resources.message_moved_to_trash
 import com.drdisagree.teledrive.resources.message_renamed
 import com.drdisagree.teledrive.resources.message_upload_queued
@@ -17,21 +38,7 @@ import com.drdisagree.teledrive.resources.preview_nothing_to_remove
 import com.drdisagree.teledrive.resources.preview_removed_favorites
 import com.drdisagree.teledrive.resources.preview_unarchived
 import com.drdisagree.teledrive.resources.preview_unhidden
-import com.drdisagree.teledrive.core.files.DeleteConsentRequest
-import com.drdisagree.teledrive.core.common.AppResult
-import com.drdisagree.teledrive.domain.model.FileQuerySpec
-import com.drdisagree.teledrive.domain.model.DriveFile
-import com.drdisagree.teledrive.domain.model.FileCategory
-import com.drdisagree.teledrive.domain.model.FileSortField
-import com.drdisagree.teledrive.domain.model.LinkMetadata
-import com.drdisagree.teledrive.domain.model.SortDirection
-import com.drdisagree.teledrive.domain.repository.FileRepository
-import com.drdisagree.teledrive.domain.repository.SettingsRepository
-import com.drdisagree.teledrive.domain.repository.TransferRepository
-import com.drdisagree.teledrive.domain.repository.TrashRepository
-import com.drdisagree.teledrive.presentation.common.UiText
-import com.drdisagree.teledrive.presentation.common.toUiText
-import com.drdisagree.teledrive.presentation.navigation.Route
+import java.io.File
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -48,6 +55,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -59,7 +67,11 @@ class PreviewViewModel(
     private val trashRepository: TrashRepository,
     private val transferRepository: TransferRepository,
     private val settingsRepository: SettingsRepository,
-    private val contentResolver: PreviewContentResolver
+    private val contentResolver: PreviewContentResolver,
+    private val mediaSourceFactory: MediaSourceFactory,
+    private val localStreamServer: LocalStreamServer,
+    private val notices: UserNotices,
+    private val playbackPositions: PlaybackPositionRepository
 ) : ViewModel() {
 
     private val route: Route.Preview = savedStateHandle.toRoute()
@@ -75,6 +87,8 @@ class PreviewViewModel(
 
     private val contentCache = mutableMapOf<String, StateFlow<PreviewContent>>()
 
+    private val removedHere = mutableSetOf<String>()
+
     init {
         viewModelScope.launch {
             val target = fileRepository.getFile(route.fileId)
@@ -89,45 +103,34 @@ class PreviewViewModel(
                 .orEmpty()
             val sortField = route.sortField
                 ?.let { name -> runCatching { FileSortField.valueOf(name) }.getOrNull() }
-            val spec = when {
-                sortField != null -> FileQuerySpec(
-                    folderId = route.folderId,
-                    filterByFolder = route.filterByFolder,
-                    categories = categories,
-                    nameQuery = route.nameQuery,
-                    favoritesOnly = route.favoritesOnly,
-                    availableOfflineOnly = route.availableOfflineOnly,
-                    hiddenOnly = route.hiddenOnly,
-                    archivedOnly = route.archivedOnly,
-                    showHidden = route.hiddenOnly || target.isHidden,
-                    showArchived = route.archivedOnly || target.isArchived,
-                    sortField = sortField,
-                    sortDirection = if (route.sortDescending) {
-                        SortDirection.DESCENDING
-                    } else {
-                        SortDirection.ASCENDING
-                    }
-                )
-
-                route.mediaOnly -> FileQuerySpec(
-                    categories = listOf(FileCategory.IMAGE, FileCategory.VIDEO),
-                    showHidden = target.isHidden,
-                    showArchived = target.isArchived,
-                    sortField = prefs.sortField,
-                    sortDirection = prefs.sortDirection
-                )
-
-                else -> FileQuerySpec(
-                    folderId = target.folderId,
-                    filterByFolder = true,
-                    showHidden = target.isHidden,
-                    showArchived = target.isArchived,
-                    sortField = prefs.sortField,
-                    sortDirection = prefs.sortDirection
-                )
+                ?: prefs.sortField
+            val spec = FileQuerySpec(
+                folderId = route.folderId,
+                filterByFolder = route.filterByFolder,
+                categories = categories,
+                nameQuery = route.nameQuery,
+                favoritesOnly = route.favoritesOnly,
+                availableOfflineOnly = route.availableOfflineOnly,
+                hiddenOnly = route.hiddenOnly,
+                archivedOnly = route.archivedOnly,
+                showHidden = route.hiddenOnly || route.showHidden || target.isHidden,
+                showArchived = route.archivedOnly || route.showArchived || target.isArchived,
+                sortField = sortField,
+                sortDirection = if (route.sortDescending) {
+                    SortDirection.DESCENDING
+                } else {
+                    SortDirection.ASCENDING
+                }
+            )
+            val ids = fileRepository.fileIds(spec)
+            val position = ids.indexOf(target.id)
+            val files = if (position < 0) {
+                listOf(target)
+            } else {
+                val opened = PageWindow(ids, position, PAGE_WINDOW)
+                window = opened
+                filesFor(opened.initial)
             }
-            val siblings = fileRepository.observeFiles(spec).first()
-            val files = if (siblings.any { it.id == target.id }) siblings else listOf(target)
             _uiState.update {
                 it.copy(
                     files = files,
@@ -136,6 +139,47 @@ class PreviewViewModel(
                     ready = true
                 )
             }
+        }
+    }
+
+    private var window: PageWindow? = null
+    private var extending = false
+
+    private suspend fun filesFor(ids: List<String>): List<DriveFile> {
+        val byId = fileRepository.getFiles(ids).associateBy { it.id }
+        return ids.mapNotNull { id -> byId[id]?.takeIf { it.id !in removedHere } }
+    }
+
+    fun onPageShown(fileId: String) {
+        val files = _uiState.value.files
+        val index = files.indexOfFirst { it.id == fileId }
+        if (index < 0) return
+        val nearby = files.subList(
+            (index - CONTENT_KEPT).coerceAtLeast(0),
+            (index + CONTENT_KEPT + 1).coerceAtMost(files.size)
+        ).mapTo(HashSet()) { it.id }
+        contentCache.keys.retainAll(nearby)
+        val window = window ?: return
+        if (extending) return
+        if (window.keepAround(fileId, PAGE_WINDOW * 2)) {
+            _uiState.update { state -> state.copy(files = state.files.filter { window.covers(it.id) }) }
+        }
+        val kept = _uiState.value.files
+        val position = kept.indexOfFirst { it.id == fileId }
+        val forward = position >= kept.size - PAGE_MARGIN && window.hasAfter
+        val backward = position < PAGE_MARGIN && window.hasBefore
+        if (!forward && !backward) return
+        extending = true
+        viewModelScope.launch {
+            if (forward) {
+                val more = filesFor(window.after())
+                _uiState.update { state -> state.copy(files = state.files + more) }
+            }
+            if (backward) {
+                val more = filesFor(window.before())
+                _uiState.update { state -> state.copy(files = more + state.files) }
+            }
+            extending = false
         }
     }
 
@@ -150,6 +194,11 @@ class PreviewViewModel(
     val preferredSubtitleLanguage: StateFlow<String> = settingsRepository.preferences
         .map { it.preferredSubtitleLanguage }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
+
+    suspend fun resumePosition(fileId: String): Long = playbackPositions.resumePosition(fileId)
+
+    fun savePosition(fileId: String, positionMs: Long, durationMs: Long) =
+        playbackPositions.save(fileId, positionMs, durationMs)
 
     fun setPreferredAudioLanguage(language: String) {
         viewModelScope.launch {
@@ -191,14 +240,42 @@ class PreviewViewModel(
                 }
                 .stateIn(
                     viewModelScope,
-                    SharingStarted.Lazily,
+                    SharingStarted.WhileSubscribed(5_000),
                     PreviewContent.Loading
                 )
         }
 
+    fun copyableImagePath(file: DriveFile): String? {
+        if (!MimeTypes.isImage(file.mimeType)) return null
+        val content = contentCache[file.id]?.value as? PreviewContent.Image ?: return null
+        return (content.model as? File)?.absolutePath
+    }
+
+    fun openablePath(file: DriveFile): String? =
+        file.localPath?.takeIf { File(it).isFile } ?: contentResolver.cachedPathOf(file.id)
+
+    suspend fun externalStreamUrl(file: DriveFile): String? {
+        val source = mediaSourceFactory.sourceFor(file) ?: return null
+        return localStreamServer.serve(file.name, file.mimeType, source)
+    }
+
     fun observeFile(fileId: String): Flow<DriveFile?> = flow {
         fileRepository.reconcileLocalCopies(listOf(fileId))
-        emitAll(fileRepository.observeFile(fileId))
+        emitAll(
+            fileRepository.observeFile(fileId).onEach { file ->
+                if (file == null || file.isTrashed) onFileGone(fileId)
+            }
+        )
+    }
+
+    private fun onFileGone(fileId: String) {
+        if (fileId in removedHere) return
+        val files = _uiState.value.files
+        if (files.none { it.id == fileId }) return
+        removedHere += fileId
+        notices.post(UiText.Resource(Res.string.message_file_deleted))
+        val remaining = files.filterNot { it.id == fileId }
+        _uiState.update { it.copy(files = remaining, closed = remaining.isEmpty()) }
     }
 
     fun download(file: DriveFile) {
@@ -315,6 +392,7 @@ class PreviewViewModel(
     }
 
     fun moveToTrash(file: DriveFile) {
+        removedHere += file.id
         viewModelScope.launch {
             trashRepository.moveFilesToTrash(listOf(file.id))
             _messages.tryEmit(UiText.Resource(Res.string.message_moved_to_trash))
@@ -339,8 +417,10 @@ class PreviewViewModel(
 
     private val linkCache = mutableMapOf<String, LinkMetadata?>()
 
-    suspend fun linkPreview(url: String): LinkMetadata? =
-        linkCache.getOrPut(url) { fileRepository.linkPreview(url) }
+    suspend fun linkPreview(url: String): LinkMetadata? {
+        if (linkCache.containsKey(url)) return linkCache[url]
+        return fileRepository.linkPreview(url).also { linkCache[url] = it }
+    }
 
     fun showInfo(file: DriveFile) {
         viewModelScope.launch {
@@ -349,4 +429,10 @@ class PreviewViewModel(
     }
 
     fun dismissInfo() = _infoTarget.update { null }
+
+    companion object {
+        private const val PAGE_WINDOW = 100
+        private const val PAGE_MARGIN = 20
+        private const val CONTENT_KEPT = 5
+    }
 }

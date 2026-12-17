@@ -6,6 +6,16 @@ interface PlatformCapabilities {
 
     val supportsAutoBackup: Boolean
 
+    val supportsBackupConditions: Boolean
+
+    val supportsNotificationSettings: Boolean
+
+    val detectsMeteredNetworks: Boolean
+
+    val supportsBackgroundPlayback: Boolean
+
+    val supportsStartWithComputer: Boolean
+
     val requiresPermissions: Boolean
 
     val supportsPullToRefresh: Boolean
@@ -17,6 +27,8 @@ interface PlatformCapabilities {
     val supportsDynamicColor: Boolean
 
     val usesPointerSelection: Boolean
+
+    val usesRemoteControl: Boolean
 }
 
 val LocalPlatformCapabilities = staticCompositionLocalOf<PlatformCapabilities> {

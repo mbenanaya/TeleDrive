@@ -1,5 +1,6 @@
 package com.drdisagree.teledrive.data.repository
 
+import com.drdisagree.teledrive.data.local.NameSortKey
 import com.drdisagree.teledrive.data.remote.telegram.RemoteFolderState
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -21,11 +22,11 @@ class UnknownFieldsTest {
 
     @Test
     fun `a caption field this version does not know survives a decode and encode`() {
-        val decoded = harness.codec.decode(NEWER_CAPTION)!!
+        val decoded = harness.codec.decode(NEWER_CAPTION, TEST_CHAT)!!
 
         assertEquals("a.jpg", decoded.name)
         val written = Json.parseToJsonElement(
-            harness.codec.encode(decoded, encrypt = false).removePrefix("td1:")
+            harness.codec.encode(decoded, encrypt = false, chatId = TEST_CHAT).removePrefix("td1:")
         ).jsonObject
         assertEquals("""{"k":1}""", written.getValue("zz").toString())
         assertEquals("a.jpg", written.getValue("n").toString().trim('"'))
@@ -36,7 +37,7 @@ class UnknownFieldsTest {
         telegram.documents = listOf(document(20, NEWER_CAPTION))
         harness.newSync().fullResync()
         val dao = database.fileDao()
-        dao.rename("f1", "b.jpg", 3_000)
+        dao.rename("f1", "b.jpg", NameSortKey.of("b.jpg"), 3_000)
 
         publisher().publish(dao.byId("f1")!!)
 

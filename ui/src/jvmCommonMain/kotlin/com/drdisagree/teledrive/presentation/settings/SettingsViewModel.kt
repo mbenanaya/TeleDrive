@@ -2,18 +2,23 @@ package com.drdisagree.teledrive.presentation.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.drdisagree.teledrive.core.common.AppError
 import com.drdisagree.teledrive.core.common.AppResult
 import com.drdisagree.teledrive.core.files.DeleteConsentRequest
+import com.drdisagree.teledrive.core.files.SpaceCleanupScheduler
 import com.drdisagree.teledrive.core.logging.DebugLogRecorder
+import com.drdisagree.teledrive.core.network.NetworkMonitor
 import com.drdisagree.teledrive.core.permissions.PermissionChecker
-import com.drdisagree.teledrive.core.security.AppLockManager
-import com.drdisagree.teledrive.core.telegram.TelegramClient
+import com.drdisagree.teledrive.core.power.PowerMonitor
+import com.drdisagree.teledrive.core.telegram.TelegramConnectionState
 import com.drdisagree.teledrive.core.telegram.TelegramUser
+import com.drdisagree.teledrive.core.transfer.BackupGate
 import com.drdisagree.teledrive.core.transfer.MaintenanceScheduler
 import com.drdisagree.teledrive.core.transfer.TransferScheduler
 import com.drdisagree.teledrive.core.update.UpdateChecker
 import com.drdisagree.teledrive.data.repository.LocalDataWiper
 import com.drdisagree.teledrive.domain.model.BackupTrigger
+import com.drdisagree.teledrive.domain.model.DriveChannel
 import com.drdisagree.teledrive.domain.model.UserPreferences
 import com.drdisagree.teledrive.domain.repository.BackupRepository
 import com.drdisagree.teledrive.domain.repository.CacheRepository
@@ -23,11 +28,13 @@ import com.drdisagree.teledrive.domain.repository.KeyBackupRepository
 import com.drdisagree.teledrive.domain.repository.SettingsRepository
 import com.drdisagree.teledrive.domain.repository.SyncRepository
 import com.drdisagree.teledrive.domain.repository.TelegramAuthRepository
+import com.drdisagree.teledrive.domain.repository.TransferRepository
 import com.drdisagree.teledrive.presentation.common.UiText
 import com.drdisagree.teledrive.presentation.common.toUiText
 import com.drdisagree.teledrive.presentation.files.ShareRequest
 import com.drdisagree.teledrive.resources.Res
 import com.drdisagree.teledrive.resources.about_no_update
+import com.drdisagree.teledrive.resources.about_update_check_failed
 import com.drdisagree.teledrive.resources.files_removed_local_copies
 import com.drdisagree.teledrive.resources.message_backing_up_new_folder
 import com.drdisagree.teledrive.resources.message_cache_cleared
@@ -39,9 +46,11 @@ import com.drdisagree.teledrive.resources.message_wrong_passphrase
 import com.drdisagree.teledrive.resources.rebuild_locked_files
 import com.drdisagree.teledrive.resources.settings_debug_log_empty
 import com.drdisagree.teledrive.resources.settings_free_up_none
+import com.drdisagree.teledrive.resources.settings_free_up_space_started
 import com.drdisagree.teledrive.resources.settings_nothing_to_remove
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -62,7 +71,6 @@ import kotlinx.coroutines.withContext
 class SettingsViewModel(
     private val settingsRepository: SettingsRepository,
     private val telegramAuthRepository: TelegramAuthRepository,
-    private val telegramClient: TelegramClient,
     private val cacheRepository: CacheRepository,
     private val fileRepository: FileRepository,
     private val keyBackupRepository: KeyBackupRepository,
@@ -70,12 +78,15 @@ class SettingsViewModel(
     private val localDataWiper: LocalDataWiper,
     private val channelRepository: ChannelRepository,
     private val backupRepository: BackupRepository,
-    private val appLockManager: AppLockManager,
     private val maintenanceScheduler: MaintenanceScheduler,
     private val transferScheduler: TransferScheduler,
     val permissionChecker: PermissionChecker,
     private val updateChecker: UpdateChecker,
-    private val debugLogRecorder: DebugLogRecorder
+    private val debugLogRecorder: DebugLogRecorder,
+    private val spaceCleanupScheduler: SpaceCleanupScheduler,
+    private val transferRepository: TransferRepository,
+    private val networkMonitor: NetworkMonitor,
+    private val powerMonitor: PowerMonitor
 ) : ViewModel() {
 
     private val user = MutableStateFlow<TelegramUser?>(null)
@@ -112,10 +123,17 @@ class SettingsViewModel(
     init {
         viewModelScope.launch {
             cacheRepository.refreshStats()
-            when (val result = telegramAuthRepository.getCurrentUser()) {
-                is AppResult.Success -> user.value = result.value
-                is AppResult.Failure -> Unit
+            loadUser()
+            telegramAuthRepository.connectionState.collect { state ->
+                if (state == TelegramConnectionState.READY && user.value == null) loadUser()
             }
+        }
+    }
+
+    private suspend fun loadUser() {
+        when (val result = telegramAuthRepository.getCurrentUser()) {
+            is AppResult.Success -> user.value = result.value
+            is AppResult.Failure -> Unit
         }
     }
 
@@ -127,19 +145,34 @@ class SettingsViewModel(
             if (current.linkPreviews != previous.linkPreviews) {
                 cacheRepository.clearLinkThumbnails()
             }
-            if (current.allowMeteredTransfers != previous.allowMeteredTransfers ||
-                current.backupChargingOnly != previous.backupChargingOnly ||
+            if (current.allowMeteredTransfers != previous.allowMeteredTransfers) {
+                transferScheduler.rekick(current.allowMeteredTransfers)
+            } else if (current.backupChargingOnly != previous.backupChargingOnly ||
                 current.backupWifiOnly != previous.backupWifiOnly
             ) {
-                transferScheduler.rekick(current.allowMeteredTransfers)
+                val hold = BackupGate.hold(
+                    current,
+                    networkMonitor.currentStatus(),
+                    powerMonitor.isCharging()
+                )
+                if (hold != null) transferRepository.requeueRunningBackups()
+                transferScheduler.kick(current.allowMeteredTransfers)
             }
             if (current.updateCheckEnabled != previous.updateCheckEnabled) {
                 maintenanceScheduler.scheduleUpdateCheck(current.updateCheckEnabled)
             }
             backupRepository.syncActiveSessionWithSelection()
-            rescheduleWork()
+            if (current.scheduleKey() != previous.scheduleKey()) rescheduleWork()
         }
     }
+
+    private fun UserPreferences.scheduleKey() = listOf(
+        autoBackupEnabled,
+        backupIntervalHours,
+        backupWifiOnly,
+        backupChargingOnly,
+        instantBackupEnabled
+    )
 
     private suspend fun scanForNewBackupWork() {
         when (val result = backupRepository.startBackup(BackupTrigger.MANUAL)) {
@@ -163,14 +196,28 @@ class SettingsViewModel(
         )
     }
 
-    val backupFolders: StateFlow<Set<String>> = settingsRepository.preferences
+    private val activeDrive = settingsRepository.preferences
         .map { it.storageChatId }
         .distinctUntilChanged()
         .flatMapLatest { chatId ->
             channelRepository.observeChannels().map { channels ->
-                channels.firstOrNull { it.chatId == chatId }?.backupFolders.orEmpty()
+                channels.firstOrNull { it.chatId == chatId }
             }
         }
+
+    val currentDrive: StateFlow<DriveChannel?> = activeDrive
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val backupFolders: StateFlow<Set<String>> = activeDrive
+        .map { it?.backupFolders.orEmpty() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
+    val pausedBackupFolders: StateFlow<Set<String>> = activeDrive
+        .map { it?.pausedBackupFolders.orEmpty() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
+    val replacingBackupFolders: StateFlow<Set<String>> = activeDrive
+        .map { it?.replacingBackupFolders.orEmpty() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
     fun addBackupFolder(path: String) {
@@ -179,6 +226,23 @@ class SettingsViewModel(
 
     fun removeBackupFolder(path: String) {
         editBackupFolders { it - path }
+    }
+
+    fun setBackupFolderReplacing(path: String, replacing: Boolean) {
+        viewModelScope.launch {
+            val chatId = settingsRepository.preferences.first().storageChatId ?: return@launch
+            channelRepository.setBackupFolderReplacing(chatId, path, replacing)
+        }
+    }
+
+    fun setBackupFolderPaused(path: String, paused: Boolean) {
+        viewModelScope.launch {
+            val chatId = settingsRepository.preferences.first().storageChatId ?: return@launch
+            channelRepository.setBackupFolderPaused(chatId, path, paused)
+            backupRepository.syncActiveSessionWithSelection()
+            rescheduleWork()
+            if (!paused) scanForNewBackupWork()
+        }
     }
 
     private fun editBackupFolders(transform: (Set<String>) -> Set<String>) {
@@ -203,21 +267,21 @@ class SettingsViewModel(
      * unrecoverable key.
      */
     fun backUpEncryptionKey(passphrase: String, hint: String, enableEncryption: Boolean) {
+        val chatId = currentDrive.value?.chatId ?: return
         _keyBackupWorking.value = true
         viewModelScope.launch {
-            val result = keyBackupRepository.createBackup(
-                passphrase.toCharArray(),
-                hint.takeIf { it.isNotBlank() }
-            )
-            _keyBackupWorking.value = false
+            val result = try {
+                keyBackupRepository.createBackup(
+                    chatId,
+                    passphrase.toCharArray(),
+                    hint.takeIf { it.isNotBlank() }
+                )
+            } finally {
+                _keyBackupWorking.value = false
+            }
             when (result) {
                 is AppResult.Success -> {
-                    settingsRepository.update {
-                        it.copy(
-                            keyBackupCreated = true,
-                            encryptFiles = if (enableEncryption) true else it.encryptFiles
-                        )
-                    }
+                    if (enableEncryption) channelRepository.setEncryptUploads(chatId, true)
                     _messages.tryEmit(UiText.Resource(Res.string.message_key_backup_saved))
                 }
 
@@ -227,36 +291,46 @@ class SettingsViewModel(
     }
 
     /** Only callable once a key backup exists. */
-    fun enableEncryption() {
-        update { it.copy(encryptFiles = true) }
-    }
+    fun enableEncryption() = setEncryptUploads(true)
 
-    fun disableEncryption() {
-        update { it.copy(encryptFiles = false) }
+    fun disableEncryption() = setEncryptUploads(false)
+
+    private fun setEncryptUploads(encrypt: Boolean) {
+        val chatId = currentDrive.value?.chatId ?: return
+        viewModelScope.launch { channelRepository.setEncryptUploads(chatId, encrypt) }
     }
 
     private val _keyHint = MutableStateFlow<KeyHint>(KeyHint.Unknown)
     val keyHint: StateFlow<KeyHint> = _keyHint.asStateFlow()
+    private var keyHintJob: Job? = null
 
     fun loadKeyHint() {
+        val chatId = currentDrive.value?.chatId ?: return
+        keyHintJob?.cancel()
         _keyHint.value = KeyHint.Loading
-        viewModelScope.launch {
-            _keyHint.value = when (val result = keyBackupRepository.backupHint()) {
+        keyHintJob = viewModelScope.launch {
+            _keyHint.value = when (val result = keyBackupRepository.backupHint(chatId)) {
                 is AppResult.Success -> KeyHint.Loaded(result.value)
-                is AppResult.Failure -> KeyHint.Missing
+                is AppResult.Failure -> {
+                    if (result.error == AppError.NotFound) KeyHint.Missing else KeyHint.Failed
+                }
             }
         }
     }
 
-    fun restoreEncryptionKey(passphrase: String) {
+    fun restoreEncryptionKey(passphrase: String, enableEncryption: Boolean = false) {
+        val chatId = currentDrive.value?.chatId ?: return
         _keyBackupWorking.value = true
         viewModelScope.launch {
-            val result = keyBackupRepository.restore(passphrase.toCharArray())
-            _keyBackupWorking.value = false
+            val result = try {
+                keyBackupRepository.restore(chatId, passphrase.toCharArray())
+            } finally {
+                _keyBackupWorking.value = false
+            }
             when (result) {
                 is AppResult.Success -> {
                     if (result.value) {
-                        settingsRepository.update { it.copy(keyBackupCreated = true) }
+                        if (enableEncryption) channelRepository.setEncryptUploads(chatId, true)
                         _messages.tryEmit(UiText.Resource(Res.string.message_key_restored))
                         syncRepository.fullResync()
                     } else {
@@ -283,6 +357,11 @@ class SettingsViewModel(
     }
 
     fun freeUpSpace() {
+        if (!fileRepository.needsLocalCopyConsent()) {
+            spaceCleanupScheduler.freeUpSpace()
+            _messages.tryEmit(UiText.Resource(Res.string.settings_free_up_space_started))
+            return
+        }
         viewModelScope.launch {
             when (val result = fileRepository.freeUpSpace()) {
                 is AppResult.Success -> {
@@ -294,8 +373,9 @@ class SettingsViewModel(
                             if (result.value.deletedCount == 0) {
                                 UiText.Resource(Res.string.settings_nothing_to_remove)
                             } else {
-                                UiText.Resource(
-                                    Res.string.files_removed_local_copies,
+                                UiText.PluralResource(
+                                    Res.plurals.files_removed_local_copies,
+                                    result.value.deletedCount,
                                     result.value.deletedCount
                                 )
                             }
@@ -326,7 +406,11 @@ class SettingsViewModel(
         if (_updateState.value is UpdateState.Checking) return
         viewModelScope.launch {
             _updateState.value = UpdateState.Checking
-            val release = updateChecker.newerRelease()
+            val release = updateChecker.newerRelease().getOrElse {
+                _messages.tryEmit(UiText.Resource(Res.string.about_update_check_failed))
+                _updateState.value = UpdateState.Idle
+                return@launch
+            }
             settingsRepository.update { it.copy(notifiedUpdateVersion = release?.version ?: "") }
             settingsRepository.update { it.copy(lastUpdateCheckAt = System.currentTimeMillis()) }
             _updateState.value = if (release == null) {
@@ -375,25 +459,34 @@ class SettingsViewModel(
         }
     }
 
-    fun logout(onLoggedOut: () -> Unit) {
-        viewModelScope.launch {
-            when (val result = telegramAuthRepository.logout()) {
-                is AppResult.Success -> {
-                    withContext(NonCancellable) {
-                        localDataWiper.wipe()
-                        settingsRepository.clearTelegramCredentials()
-                        settingsRepository.update {
-                            it.copy(
-                                onboardingComplete = false,
-                                storageChatId = null,
-                                backupFolders = emptySet()
-                            )
-                        }
-                    }
-                    onLoggedOut()
-                }
+    private val _loggingOut = MutableStateFlow(false)
+    val loggingOut: StateFlow<Boolean> = _loggingOut.asStateFlow()
 
-                is AppResult.Failure -> _messages.tryEmit(result.error.toUiText())
+    fun logout(onLoggedOut: () -> Unit) {
+        if (_loggingOut.value) return
+        _loggingOut.value = true
+        viewModelScope.launch {
+            try {
+                when (val result = telegramAuthRepository.logout()) {
+                    is AppResult.Success -> {
+                        withContext(NonCancellable) {
+                            localDataWiper.wipe()
+                            settingsRepository.clearTelegramCredentials()
+                            settingsRepository.update {
+                                it.copy(
+                                    onboardingComplete = false,
+                                    storageChatId = null,
+                                    backupFolders = emptySet()
+                                )
+                            }
+                        }
+                        onLoggedOut()
+                    }
+
+                    is AppResult.Failure -> _messages.tryEmit(result.error.toUiText())
+                }
+            } finally {
+                _loggingOut.value = false
             }
         }
     }

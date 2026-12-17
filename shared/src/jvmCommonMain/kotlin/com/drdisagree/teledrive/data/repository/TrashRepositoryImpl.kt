@@ -1,13 +1,15 @@
 package com.drdisagree.teledrive.data.repository
 
 import com.drdisagree.teledrive.core.common.AppError
-import com.drdisagree.teledrive.core.files.AppStoragePaths
 import com.drdisagree.teledrive.core.common.AppResult
 import com.drdisagree.teledrive.core.common.SafeLog
 import com.drdisagree.teledrive.core.crypto.SecureFileDeleter
+import com.drdisagree.teledrive.core.files.AppStoragePaths
 import com.drdisagree.teledrive.core.publish.PublishScheduler
 import com.drdisagree.teledrive.core.telegram.TelegramClient
 import com.drdisagree.teledrive.core.telegram.TelegramException
+import com.drdisagree.teledrive.core.transfer.PreviewUploader
+import com.drdisagree.teledrive.data.local.NameSortKey
 import com.drdisagree.teledrive.data.local.dao.BackupDao
 import com.drdisagree.teledrive.data.local.dao.FileDao
 import com.drdisagree.teledrive.data.local.dao.FilePartDao
@@ -15,17 +17,18 @@ import com.drdisagree.teledrive.data.local.dao.FolderDao
 import com.drdisagree.teledrive.data.local.dao.FolderTombstoneDao
 import com.drdisagree.teledrive.data.local.dao.PendingDeleteDao
 import com.drdisagree.teledrive.data.local.dao.ThumbnailDao
-import com.drdisagree.teledrive.data.local.entity.PendingDeleteEntity
+import com.drdisagree.teledrive.data.local.entity.FileEntity
 import com.drdisagree.teledrive.data.local.entity.FolderTombstoneEntity
+import com.drdisagree.teledrive.data.local.entity.PendingDeleteEntity
 import com.drdisagree.teledrive.data.mapper.toDomain
 import com.drdisagree.teledrive.domain.model.TrashItem
 import com.drdisagree.teledrive.domain.repository.TransferRepository
 import com.drdisagree.teledrive.domain.repository.TrashRepository
+import java.io.File
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
-import java.io.File
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TrashRepositoryImpl(
@@ -60,11 +63,13 @@ class TrashRepositoryImpl(
         if (folderIds.isEmpty()) return emptyMap()
         val counts = mutableMapOf<String, Int>()
         val chatId = activeChannel.id()
-        for (row in folderDao.trashedFolderCounts(folderIds, chatId)) {
-            counts[row.parentId] = (counts[row.parentId] ?: 0) + row.childCount
-        }
-        for (row in fileDao.trashedFileCounts(folderIds, chatId)) {
-            counts[row.parentId] = (counts[row.parentId] ?: 0) + row.childCount
+        for (batch in folderIds.chunked(SQL_BATCH)) {
+            for (row in folderDao.trashedFolderCounts(batch, chatId)) {
+                counts[row.parentId] = (counts[row.parentId] ?: 0) + row.childCount
+            }
+            for (row in fileDao.trashedFileCounts(batch, chatId)) {
+                counts[row.parentId] = (counts[row.parentId] ?: 0) + row.childCount
+            }
         }
         return counts
     }
@@ -81,7 +86,8 @@ class TrashRepositoryImpl(
     }
 
     override suspend fun moveFilesToTrash(ids: List<String>): AppResult<Unit> {
-        fileDao.moveToTrash(ids, System.currentTimeMillis())
+        val trashedAt = System.currentTimeMillis()
+        ids.chunked(SQL_BATCH).forEach { fileDao.moveToTrash(it, trashedAt) }
         markFilesDirty(ids)
         return AppResult.Success(Unit)
     }
@@ -129,7 +135,8 @@ class TrashRepositoryImpl(
         }
         ids.chunked(SQL_BATCH).forEach { fileDao.restoreFromTrash(it) }
         if (orphaned.isNotEmpty()) {
-            fileDao.move(orphaned.map { it.id }, null, System.currentTimeMillis())
+            val now = System.currentTimeMillis()
+            orphaned.map { it.id }.chunked(SQL_BATCH).forEach { fileDao.move(it, null, now) }
         }
         renameClashes(ids)
         markFolderStateDirty()
@@ -141,13 +148,13 @@ class TrashRepositoryImpl(
         val now = System.currentTimeMillis()
         ids.chunked(SQL_BATCH).flatMap { fileDao.byIds(it) }.forEach { restored ->
             val free = fileDao.freeNameIn(restored.folderId, restored.name, restored.id)
-            if (free != restored.name) fileDao.rename(restored.id, free, now)
+            if (free != restored.name) fileDao.rename(restored.id, free, NameSortKey.of(free), now)
         }
     }
 
     override suspend fun restoreFolder(id: String): AppResult<Unit> {
         val folderIds = collectTrashedDescendantFolderIds(id)
-        val fileIds = fileDao.trashedInFolders(folderIds, activeChannel.id()).map { it.id }
+        val fileIds = trashedFileIdsIn(folderIds, activeChannel.id())
         val restoredAt = System.currentTimeMillis()
         folderIds.reversed().forEach { folderDao.restoreFromTrash(it, restoredAt) }
         restoreAncestors(folderDao.byId(id)?.parentId)
@@ -161,12 +168,22 @@ class TrashRepositoryImpl(
         return AppResult.Success(Unit)
     }
 
+    private suspend fun iconsKeptElsewhere(entities: List<FileEntity>): Set<String> {
+        val deleting = entities.mapNotNull { it.iconFileId }.groupingBy { it }.eachCount()
+        if (deleting.isEmpty()) return emptySet()
+        val total = deleting.keys.toList().chunked(SQL_BATCH)
+            .flatMap { fileDao.iconReferences(it) }
+            .groupingBy { it }.eachCount()
+        return deleting.filter { (icon, count) -> (total[icon] ?: 0) > count }.keys
+    }
+
     override suspend fun deleteFilesPermanently(ids: List<String>): AppResult<Unit> {
         if (ids.isEmpty()) return AppResult.Success(Unit)
         transferRepository.cancelForFiles(ids)
         val entities = ids.chunked(SQL_BATCH).flatMap { fileDao.byIds(it) }
 
         val parts = ids.chunked(SQL_BATCH).flatMap { filePartDao.partsOfAll(it) }
+        val sharedIcons = iconsKeptElsewhere(entities)
         val remoteByChat = (
                 entities
                     .filter { it.chatId != null && it.messageId != null }
@@ -176,8 +193,9 @@ class TrashRepositoryImpl(
                             .map { it.chatId!! to it.messageId!! } +
                         entities
                             .filter { it.chatId != null && it.iconFileId != null }
+                            .filter { it.iconFileId !in sharedIcons }
                             .mapNotNull { entity ->
-                                val iconMsgId = entity.iconFileId?.substringAfter(":", "")?.toLongOrNull()
+                                val iconMsgId = entity.iconFileId?.let(PreviewUploader::messageIdOf)
                                 if (iconMsgId != null) entity.chatId!! to iconMsgId else null
                             }
                 )
@@ -230,7 +248,7 @@ class TrashRepositoryImpl(
     override suspend fun deleteFolderPermanently(id: String): AppResult<Unit> {
         val folderIds = collectTrashedDescendantFolderIds(id)
         val chatId = activeChannel.id()
-        val fileIds = fileDao.trashedInFolders(folderIds, chatId).map { it.id }
+        val fileIds = trashedFileIdsIn(folderIds, chatId)
         val result = deleteFilesPermanently(fileIds)
         if (result is AppResult.Failure) return result
         recordDeleted(folderIds.map { it to chatId })
@@ -243,7 +261,7 @@ class TrashRepositoryImpl(
         if (folders.isEmpty()) return
         val deletedAt = System.currentTimeMillis()
         tombstoneDao.upsert(
-            folders.map { (id, chatId) -> FolderTombstoneEntity(id, chatId, deletedAt) }
+            folders.map { (id, chatId) -> FolderTombstoneEntity(id, chatId, deletedAt, pendingPublish = true) }
         )
     }
 
@@ -307,11 +325,16 @@ class TrashRepositoryImpl(
         var guard = 0
         val chatId = activeChannel.id()
         while (frontier.isNotEmpty() && guard++ < MAX_FOLDER_DEPTH) {
-            frontier = folderDao.trashedChildrenOf(frontier, chatId).map { it.id }
+            frontier = frontier.chunked(SQL_BATCH)
+                .flatMap { folderDao.trashedChildrenOf(it, chatId) }
+                .map { it.id }
             result.addAll(frontier)
         }
         return result
     }
+
+    private suspend fun trashedFileIdsIn(folderIds: List<String>, chatId: Long?): List<String> =
+        folderIds.chunked(SQL_BATCH).flatMap { fileDao.trashedInFolders(it, chatId) }.map { it.id }
 
     private suspend fun collectDescendantFolderIds(rootId: String): List<String> {
         val result = mutableListOf(rootId)

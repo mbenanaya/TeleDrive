@@ -16,6 +16,8 @@ import com.drdisagree.teledrive.data.repository.ActiveChannel
 import com.drdisagree.teledrive.domain.model.BackupTrigger
 import com.drdisagree.teledrive.domain.model.DriveChannel
 import com.drdisagree.teledrive.domain.model.StorageSlice
+import com.drdisagree.teledrive.domain.model.TransferProgress
+import com.drdisagree.teledrive.domain.model.TransferSection
 import com.drdisagree.teledrive.domain.model.UserPreferences
 import com.drdisagree.teledrive.domain.repository.BackupRepository
 import com.drdisagree.teledrive.domain.repository.ChannelRepository
@@ -126,14 +128,22 @@ class HomeViewModel(
     private val countsAndStorage: Flow<Triple<HomeCounts, List<StorageSlice>, Long?>> = combine(
         counts,
         fileRepository.observeStorageByCategory(),
-        backupRepository.observeLastBackupAt()
+        activeChannel.observe().flatMapLatest { backupRepository.observeLastBackupAt(it) }
     ) { totals, slices, lastBackupAt -> Triple(totals, slices, lastBackupAt) }
+
+    private val transfers: Flow<Pair<TransferProgress, Int>> = activeChannel.observe()
+        .flatMapLatest { chatId ->
+            combine(
+                transferRepository.observeActiveProgress(chatId),
+                transferRepository.observeSectionCount(TransferSection.FAILED, chatId)
+            ) { progress, failed -> progress to failed }
+        }
 
     val uiState: StateFlow<HomeUiState> = combine(
         countsAndStorage,
         fileRepository.observeRecent(12),
         fileRepository.observeFavoriteFolders(),
-        transferRepository.observeActiveCount(),
+        transfers,
         combine(
             backupRepository.observeActiveSession(),
             telegramAuthRepository.connectionState,
@@ -163,7 +173,8 @@ class HomeViewModel(
                 BackupGate.hold(prefs, network, charging)
             )
         }
-    ) { countsWithStorage, recents, favorites, activeTransfers, misc ->
+    ) { countsWithStorage, recents, favorites, transferState, misc ->
+        val (progress, failedTransfers) = transferState
         val (counts, storage, lastBackupAt) = countsWithStorage
         val (syncing, session, connection, network, missing, drive) = misc
         val appLockEnabled = misc.appLockEnabled
@@ -183,7 +194,7 @@ class HomeViewModel(
             favoriteFolders = favorites,
             activeBackup = session,
             missingPermissions = missing,
-            backupFoldersSelected = drive?.backupFolders?.isNotEmpty() == true,
+            backupFoldersSelected = drive?.activeBackupFolders?.isNotEmpty() == true,
             activeChannel = drive,
             storage = storage,
             autoBackupEnabled = misc.autoBackupEnabled,
@@ -193,7 +204,9 @@ class HomeViewModel(
             showArchivedSection = showArchived,
             showHiddenSection = showHidden,
             showRecentSection = misc.showRecentSection,
-            activeTransferCount = activeTransfers,
+            activeTransferCount = progress.count,
+            transferProgress = progress,
+            failedTransferCount = failedTransfers,
             offlineBytes = counts.offlineBytes,
             backupHold = misc.backupHold
         )
@@ -221,13 +234,20 @@ class HomeViewModel(
         }
     }
 
-    val pendingSync: StateFlow<PendingSync> = combine(
-        fileDao.observePendingPublishCount(),
-        folderDao.observePendingPublishCount()
-    ) { files, folders -> PendingSync(files, folders > 0) }
+    val pendingSync: StateFlow<PendingSync> = activeChannel.observe()
+        .flatMapLatest { chatId ->
+            combine(
+                fileDao.observePendingPublishCount(chatId),
+                folderDao.observePendingPublishCount(chatId)
+            ) { files, folders -> PendingSync(files, folders > 0) }
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PendingSync())
 
     fun syncNow() = publishScheduler.kick()
+
+    fun retryFailedTransfers() {
+        viewModelScope.launch { transferRepository.retryFailed(activeChannel.observe().first()) }
+    }
 
     val sections: StateFlow<HomeSections> = settingsRepository.preferences
         .map(HomeSections::of)

@@ -7,6 +7,12 @@ data class DriveChannel(
     val remoteFileCount: Int,
     val storedBytes: Long,
     val backupFolders: Set<String>,
+    val pausedBackupFolders: Set<String> = emptySet(),
+    val replacingBackupFolders: Set<String> = emptySet(),
+    val backupPaused: Boolean = false,
+    val ownKey: Boolean = false,
+    val keyReady: Boolean = false,
+    val encryptUploads: Boolean = false,
     val photoPath: String?,
     val isActive: Boolean,
     val isIndexed: Boolean,
@@ -18,10 +24,19 @@ data class DriveChannel(
     val label: String
         get() = title.removePrefix(DRIVE_PREFIX).trim()
 
+    val activeBackupFolders: Set<String>
+        get() = backupFolders - pausedBackupFolders
+
+    val backingUpFolders: Set<String>
+        get() = if (backupPaused) emptySet() else activeBackupFolders
+
     val displayName: String
-        get() = label.ifEmpty { DRIVE_PREFIX }
+        get() = displayNameOf(title)
 
     companion object {
         const val DRIVE_PREFIX = "TeleDrive"
+
+        fun displayNameOf(title: String): String =
+            title.removePrefix(DRIVE_PREFIX).trim().ifEmpty { DRIVE_PREFIX }
     }
 }

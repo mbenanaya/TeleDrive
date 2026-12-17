@@ -80,17 +80,69 @@ class FolderMergeSyncTest {
     }
 
     @Test
-    fun `a newer subfolder survives its parent's deletion at the root`() = runBlocking {
+    fun `a newer subfolder keeps its deleted parent and stays inside it`() = runBlocking {
         folders.upsert(folder("p", "Parent", changedAt = recent + 1_000))
         folders.upsert(folder("c", "Child", parentId = "p", changedAt = recent + 3_000))
         telegram.publishFolderState(RemoteFolderState(deleted = listOf(RemoteFolderTombstone("p", recent + 2_000))))
 
         harness.folderState.pull()
 
-        assertNull(folders.byId("p"))
-        val child = folders.byId("c")
-        assertNotNull(child)
-        assertNull(child!!.parentId)
+        assertNotNull(folders.byId("p"))
+        assertEquals("p", folders.byId("c")!!.parentId)
+    }
+
+    @Test
+    fun `subfolders and files of a folder merged elsewhere move into the survivor`() = runBlocking {
+        folders.upsert(folder("s", "Photos", changedAt = recent + 1_000))
+        folders.upsert(folder("l", "Photos copy", changedAt = recent + 1_000))
+        folders.upsert(folder("c", "2022", parentId = "l", changedAt = recent + 1_500))
+        database.fileDao().upsert(file("f1", folderId = "l"))
+        telegram.publishFolderState(
+            RemoteFolderState(
+                folders = listOf(entry("s", "Photos", recent + 1_000)),
+                deleted = listOf(RemoteFolderTombstone("l", recent + 2_000, mergedInto = "s"))
+            )
+        )
+
+        harness.folderState.pull()
+
+        assertNull(folders.byId("l"))
+        assertEquals("s", folders.byId("c")!!.parentId)
+        assertEquals("s", database.fileDao().byId("f1")!!.folderId)
+    }
+
+    @Test
+    fun `a subfolder only another device knows keeps the merged parent's survivor`() = runBlocking {
+        folders.upsert(folder("s", "Photos", changedAt = recent + 1_000))
+        folders.markPendingPublish()
+        tombstones.upsert(listOf(FolderTombstoneEntity("l", TEST_CHAT, recent + 2_000, mergedInto = "s")))
+        telegram.publishFolderState(
+            RemoteFolderState(
+                folders = listOf(
+                    entry("l", "Photos", recent + 1_000),
+                    entry("c", "2022", recent + 1_500, parentId = "l")
+                )
+            ),
+            messageId = 900
+        )
+
+        harness.folderState.push()
+
+        val uploaded = telegram.uploadedFolderState()
+        assertEquals("s", uploaded.folders.first { it.id == "c" }.parentId)
+        assertEquals("s", uploaded.deleted.first { it.id == "l" }.mergedInto)
+        assertEquals("s", folders.byId("c")!!.parentId)
+    }
+
+    @Test
+    fun `merging duplicate folders records the survivor on the deletion`() = runBlocking {
+        folders.upsert(folder("a", "Photos", changedAt = recent + 1_000))
+        folders.upsert(folder("b", "photos", changedAt = recent + 1_000).copy(createdAt = recent + 500))
+        harness.folderMerger.mergeDuplicates(TEST_CHAT)
+        harness.folderState.push()
+
+        assertEquals("a", tombstones.inChat(TEST_CHAT).single { it.id == "b" }.mergedInto)
+        assertEquals("a", telegram.uploadedFolderState().deleted.single { it.id == "b" }.mergedInto)
     }
 
     @Test

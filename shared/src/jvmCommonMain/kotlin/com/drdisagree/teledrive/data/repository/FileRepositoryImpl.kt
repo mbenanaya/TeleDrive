@@ -4,11 +4,11 @@ import androidx.paging.Pager
 import androidx.paging.PagingConfig
 import androidx.paging.PagingData
 import androidx.paging.map
+import androidx.room.RoomRawQuery
 import com.drdisagree.teledrive.core.common.AppError
 import com.drdisagree.teledrive.core.common.AppResult
-import com.drdisagree.teledrive.core.crypto.CryptoKeys
+import com.drdisagree.teledrive.core.crypto.DriveKeys
 import com.drdisagree.teledrive.core.crypto.StreamCrypto
-import com.drdisagree.teledrive.core.crypto.WrappedKeyRepository
 import com.drdisagree.teledrive.core.files.FileImporter
 import com.drdisagree.teledrive.core.files.FileNameUtils
 import com.drdisagree.teledrive.core.files.Hashing
@@ -17,12 +17,15 @@ import com.drdisagree.teledrive.core.files.LocalCopyDeleter
 import com.drdisagree.teledrive.core.files.Markdown
 import com.drdisagree.teledrive.core.files.MimeTypes
 import com.drdisagree.teledrive.core.files.NoteStore
+import com.drdisagree.teledrive.core.media.CaptureTime
 import com.drdisagree.teledrive.core.media.MediaMetadataExtractor
 import com.drdisagree.teledrive.core.publish.PublishScheduler
 import com.drdisagree.teledrive.core.telegram.TelegramClient
 import com.drdisagree.teledrive.core.telegram.TelegramDownloadEvent
 import com.drdisagree.teledrive.core.telegram.TelegramException
+import com.drdisagree.teledrive.core.transfer.PreviewUploader
 import com.drdisagree.teledrive.data.local.FileQueryBuilder
+import com.drdisagree.teledrive.data.local.NameSortKey
 import com.drdisagree.teledrive.data.local.OffsetRefreshPagingSource
 import com.drdisagree.teledrive.data.local.dao.FileDao
 import com.drdisagree.teledrive.data.local.dao.FolderDao
@@ -53,8 +56,10 @@ import java.time.ZoneId
 import java.util.UUID
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -69,7 +74,7 @@ class FileRepositoryImpl(
     private val activeChannel: ActiveChannel,
     private val noteStore: NoteStore,
     private val streamCrypto: StreamCrypto,
-    private val wrappedKeyRepository: WrappedKeyRepository,
+    private val driveKeys: DriveKeys,
     private val settingsRepository: SettingsRepository,
     private val fileImporter: FileImporter,
     private val mediaMetadataExtractor: MediaMetadataExtractor
@@ -133,6 +138,30 @@ class FileRepositoryImpl(
             }
         }
 
+    override fun observeAlbums(sortField: FileSortField, direction: SortDirection): Flow<List<MediaAlbum>> =
+        observeMediaAlbums { chatId -> FileQueryBuilder.buildAlbums(chatId, sortField, direction) }
+
+    override fun observeHiddenAlbums(
+        sortField: FileSortField,
+        direction: SortDirection
+    ): Flow<List<MediaAlbum>> =
+        observeMediaAlbums { chatId -> FileQueryBuilder.buildHiddenAlbums(chatId, sortField, direction) }
+
+    override fun observeArchivedAlbums(
+        sortField: FileSortField,
+        direction: SortDirection
+    ): Flow<List<MediaAlbum>> =
+        observeMediaAlbums { chatId -> FileQueryBuilder.buildArchivedAlbums(chatId, sortField, direction) }
+
+    override fun observeFavoritesAlbum(sortField: FileSortField): Flow<MediaAlbum?> =
+        observeMediaAlbums { chatId -> FileQueryBuilder.buildFavoritesAlbum(chatId, sortField) }
+            .map { albums -> albums.firstOrNull()?.copy(favorites = true) }
+
+    private fun observeMediaAlbums(query: (Long?) -> RoomRawQuery): Flow<List<MediaAlbum>> =
+        activeChannel.observe().flatMapLatest { chatId ->
+            fileDao.observeMediaAlbums(query(chatId)).map { rows -> rows.map { it.toDomain() } }
+        }
+
     override fun galleryDays(spec: FileQuerySpec): Flow<List<GalleryDay>> =
         activeChannel.observe().flatMapLatest { chatId ->
             fileDao.observeGalleryDays(FileQueryBuilder.buildGalleryDays(spec.copy(chatId = chatId)))
@@ -173,21 +202,11 @@ class FileRepositoryImpl(
     override suspend fun getFile(id: String): DriveFile? = fileDao.byId(id)?.toDomain()
 
     override suspend fun getFiles(ids: List<String>): List<DriveFile> =
-        fileDao.byIds(ids).map { it.toDomain() }
+        rowsByIds(ids).map { it.toDomain() }
 
     override fun observeRecent(limit: Int): Flow<List<DriveFile>> =
         activeChannel.observe().flatMapLatest { chatId ->
             fileDao.observeRecent(limit, chatId).map { list -> list.map { it.toDomain() } }
-        }
-
-    override fun observeAlbums(
-        showHidden: Boolean,
-        showArchived: Boolean
-    ): Flow<List<MediaAlbum>> =
-        activeChannel.observe().flatMapLatest { chatId ->
-            fileDao.observeAlbumsScoped(showHidden, showArchived, chatId).map { list ->
-                list.map { it.toDomain() }
-            }
         }
 
     override fun observeFolders(
@@ -203,26 +222,30 @@ class FileRepositoryImpl(
         }
 
     /**
-     * Folders carry no size, type or backup state, so those fields fall back to
-     * the name while still honouring the chosen direction.
+     * Folders carry no size, type or backup state. Size sorts them by item count,
+     * and type or backup status keep them in name order.
      */
     private fun List<DriveFolder>.sortedBy(
         field: FileSortField,
         direction: SortDirection
     ): List<DriveFolder> {
-        val ordered = when (field) {
-            FileSortField.DATE_MODIFIED -> sortedBy { it.modifiedAt }
-            FileSortField.DATE_ADDED -> sortedBy { it.createdAt }
-            FileSortField.SIZE -> sortedBy { it.fileCount + it.folderCount }
-            else -> sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+        val byName = compareBy<DriveFolder> { NameSortKey.of(it.name) }.thenBy { it.id }
+        val primary: Comparator<DriveFolder> = when (field) {
+            FileSortField.NAME -> byName
+            FileSortField.DATE_MODIFIED -> compareBy { it.modifiedAt }
+            FileSortField.DATE_TAKEN, FileSortField.DATE_ADDED -> compareBy { it.createdAt }
+            FileSortField.SIZE -> compareBy { it.fileCount + it.folderCount }
+            FileSortField.TYPE, FileSortField.BACKUP_STATUS -> return sortedWith(byName)
         }
-        return if (direction == SortDirection.ASCENDING) ordered else ordered.reversed()
+        val directed = if (direction == SortDirection.ASCENDING) primary else primary.reversed()
+        return sortedWith(directed.then(byName))
     }
 
     override fun searchFolders(
         nameQuery: String,
         showHidden: Boolean,
-        showArchived: Boolean
+        showArchived: Boolean,
+        underFolderId: String?
     ): Flow<List<DriveFolder>> =
         activeChannel.observe().flatMapLatest { chatId ->
             folderDao.observeMatchingWithCountsScoped(
@@ -230,7 +253,8 @@ class FileRepositoryImpl(
                 chatId = chatId,
                 showHidden = showHidden,
                 showArchived = showArchived,
-                limit = FOLDER_SEARCH_LIMIT
+                limit = FOLDER_SEARCH_LIMIT,
+                underId = underFolderId
             ).map { list -> list.map { it.toDomain() } }
         }
 
@@ -244,7 +268,10 @@ class FileRepositoryImpl(
     override fun observeFolder(id: String): Flow<DriveFolder?> =
         folderDao.observeById(id).map { it?.toDomain() }
 
-    override suspend fun getFolder(id: String): DriveFolder? = folderDao.byId(id)?.toDomain()
+    override fun observeFolderPath(id: String): Flow<List<DriveFolder>> =
+        folderDao.observePath(id).map { path -> path.map { it.toDomain() } }
+
+    override suspend fun getFolder(id: String): DriveFolder? = folderDao.byIdWithCount(id)?.toDomain()
 
     override fun observeFavoriteFolders(): Flow<List<DriveFolder>> =
         activeChannel.observe().flatMapLatest { chatId ->
@@ -307,7 +334,8 @@ class FileRepositoryImpl(
         }
         if (unique == file.name) return AppResult.Success(Unit)
         val now = System.currentTimeMillis()
-        fileDao.rename(id, unique, now)
+        fileDao.rename(id, unique, NameSortKey.of(unique), now)
+        fileDao.setCategory(id, FileCategory.fromMimeType(file.mimeType, unique))
 
         file.localPath?.let { path ->
             val localFile = File(path)
@@ -344,7 +372,8 @@ class FileRepositoryImpl(
         if (targetFolderId != null && folderDao.byId(targetFolderId) == null) {
             return AppResult.Failure(AppError.NotFound)
         }
-        fileDao.move(ids, targetFolderId, System.currentTimeMillis())
+        val now = System.currentTimeMillis()
+        ids.chunked(SQL_BATCH).forEach { fileDao.move(it, targetFolderId, now) }
         markFilesDirty(ids)
         return AppResult.Success(Unit)
     }
@@ -360,7 +389,7 @@ class FileRepositoryImpl(
         var copied = 0
         var lastError: AppError? = null
 
-        for (source in fileDao.byIds(ids)) {
+        for (source in rowsByIds(ids)) {
             val name = FileNameUtils.uniqueName(source.name) { candidate ->
                 existingNames.any { it.equals(candidate, ignoreCase = true) }
             }
@@ -434,7 +463,7 @@ class FileRepositoryImpl(
             remoteFileId = remoteFileId,
             fileName = if (copy.isEncrypted) "${copy.id}.tde" else copy.name,
             mimeType = if (copy.isEncrypted) "application/octet-stream" else copy.mimeType,
-            caption = manifestCodec.encode(manifest, copy.isEncrypted)
+            caption = manifestCodec.encode(manifest, copy.isEncrypted, chatId)
         )
         AppResult.Success(
             copy.copy(
@@ -479,6 +508,8 @@ class FileRepositoryImpl(
     override suspend fun freeUpSpace(): AppResult<LocalCleanup> =
         deleteLocalCopy(fileDao.reclaimableFileIds(activeChannel.id()))
 
+    override fun needsLocalCopyConsent(): Boolean = localCopyDeleter.needsUserConsent()
+
     private suspend fun ancestorsOf(folderId: String?): List<String> {
         val chain = mutableListOf<String>()
         var cursor = folderId
@@ -498,7 +529,7 @@ class FileRepositoryImpl(
         var frontier = listOf(folderId)
         var guard = 0
         while (frontier.isNotEmpty() && guard++ < MAX_FOLDER_DEPTH) {
-            fileDao.markPendingPublishInFolders(frontier)
+            frontier.chunked(SQL_BATCH).forEach { fileDao.markPendingPublishInFolders(it) }
             frontier = frontier.flatMap { parent ->
                 folderDao.childrenOf(parent, activeChannel.id()).map { it.id }
             }
@@ -518,7 +549,7 @@ class FileRepositoryImpl(
     }
 
     override suspend fun setFilesAvailableOffline(ids: List<String>, available: Boolean) {
-        fileDao.setAvailableOffline(ids, available)
+        ids.chunked(SQL_BATCH).forEach { fileDao.setAvailableOffline(it, available) }
     }
 
     override suspend fun setFolderAvailableOffline(id: String, available: Boolean) {
@@ -526,17 +557,17 @@ class FileRepositoryImpl(
     }
 
     override suspend fun setFilesFavorite(ids: List<String>, favorite: Boolean) {
-        fileDao.setFavorite(ids, favorite)
+        ids.chunked(SQL_BATCH).forEach { fileDao.setFavorite(it, favorite) }
         markFilesDirty(ids)
     }
 
     override suspend fun setFilesHidden(ids: List<String>, hidden: Boolean) {
-        fileDao.setHidden(ids, hidden)
+        ids.chunked(SQL_BATCH).forEach { fileDao.setHidden(it, hidden) }
         markFilesDirty(ids)
     }
 
     override suspend fun setFilesArchived(ids: List<String>, archived: Boolean) {
-        fileDao.setArchived(ids, archived)
+        ids.chunked(SQL_BATCH).forEach { fileDao.setArchived(it, archived) }
         markFilesDirty(ids)
     }
 
@@ -552,6 +583,11 @@ class FileRepositoryImpl(
 
     override suspend fun setFolderArchived(id: String, archived: Boolean) {
         folderDao.setArchived(id, archived, System.currentTimeMillis())
+        markFolderStateDirty()
+    }
+
+    override suspend fun setFolderIcon(id: String, icon: String?) {
+        folderDao.setIcon(id, icon, System.currentTimeMillis())
         markFolderStateDirty()
     }
 
@@ -581,14 +617,14 @@ class FileRepositoryImpl(
             name = name,
             sizeBytes = source.length(),
             mimeType = mime,
-            category = FileCategory.fromMimeType(mime),
+            category = FileCategory.fromMimeType(mime, name),
             localPath = source.absolutePath,
             contentHash = null,
             messageId = null,
             remoteFileId = null,
             remoteUniqueId = null,
             backupState = BackupState.NONE,
-            createdAt = capturedAt ?: source.lastModified().takeIf { it > 0 } ?: now,
+            createdAt = capturedAt ?: CaptureTime.plausible(source.lastModified()) ?: now,
             modifiedAt = source.lastModified().takeIf { it > 0 } ?: now,
             addedAt = now
         )
@@ -596,14 +632,21 @@ class FileRepositoryImpl(
         return AppResult.Success(entity.toDomain())
     }
 
-    override fun observeFilesByIds(ids: List<String>): Flow<List<DriveFile>> =
-        fileDao.observeByIds(ids).map { rows -> rows.map { it.toDomain() } }
+    override fun observeFilesByIds(ids: List<String>): Flow<List<DriveFile>> {
+        if (ids.isEmpty()) return flowOf(emptyList())
+        return combine(ids.chunked(SQL_BATCH).map { fileDao.observeByIds(it) }) { batches ->
+            batches.flatMap { rows -> rows.map { it.toDomain() } }
+        }
+    }
 
     override suspend fun filesByIds(ids: List<String>): List<DriveFile> =
-        fileDao.byIds(ids).map { it.toDomain() }
+        rowsByIds(ids).map { it.toDomain() }
+
+    private suspend fun rowsByIds(ids: List<String>): List<FileEntity> =
+        ids.chunked(SQL_BATCH).flatMap { fileDao.byIds(it) }
 
     override suspend fun reconcileLocalCopies(ids: List<String>) {
-        fileDao.byIds(ids)
+        rowsByIds(ids)
             .filter { entity -> entity.localPath?.let { !File(it).exists() } == true }
             .forEach { entity -> fileDao.setLocalPath(entity.id, null) }
     }
@@ -628,8 +671,11 @@ class FileRepositoryImpl(
 
         val chatId = existing.chatId
         val messageId = existing.messageId
+        val icon = existing.iconFileId
+            ?.takeIf { fileDao.iconReferences(listOf(it)).size <= 1 }
+            ?.let(PreviewUploader::messageIdOf)
         if (chatId != null && messageId != null) {
-            runCatching { telegramClient.deleteMessages(chatId, listOf(messageId)) }
+            runCatching { telegramClient.deleteMessages(chatId, listOfNotNull(messageId, icon)) }
         }
         fileDao.upsert(
             existing.copy(
@@ -640,6 +686,7 @@ class FileRepositoryImpl(
                 messageId = null,
                 remoteFileId = null,
                 remoteUniqueId = null,
+                iconFileId = null,
                 backupState = BackupState.NONE,
                 modifiedAt = now
             )
@@ -670,7 +717,7 @@ class FileRepositoryImpl(
         val target = File(source.parentFile, "note-${entity.id}.tmp")
         val body = runCatching {
             if (entity.isEncrypted) {
-                val key = wrappedKeyRepository.get(CryptoKeys.CONTENT) ?: return null
+                val key = driveKeys.get(entity.chatId) ?: return null
                 source.inputStream().buffered().use { input ->
                     target.outputStream().buffered().use { output ->
                         streamCrypto.decryptStream(key, input, output)
@@ -746,8 +793,8 @@ class FileRepositoryImpl(
     }
 
     override suspend fun deleteLocalCopy(ids: List<String>): AppResult<LocalCleanup> {
-        val kept = fileDao.keptOfflineIds(ids).toSet()
-        val candidates = fileDao.byIds(ids - kept).filter { entity ->
+        val kept = ids.chunked(SQL_BATCH).flatMapTo(mutableSetOf()) { fileDao.keptOfflineIds(it) }
+        val candidates = rowsByIds(ids - kept).filter { entity ->
             entity.localPath != null &&
                     entity.messageId != null &&
                     entity.backupState == BackupState.BACKED_UP
@@ -759,15 +806,11 @@ class FileRepositoryImpl(
         val cleanup = localCopyDeleter.delete(candidates.mapNotNull { it.localPath })
         if (cleanup.consentRequest != null) return AppResult.Success(cleanup)
 
-        var cleared = 0
-        for (entity in candidates) {
-            val path = entity.localPath ?: continue
-            if (localCopyDeleter.isGone(path)) {
-                fileDao.setLocalPath(entity.id, null)
-                cleared++
-            }
+        val gone = candidates.filter { entity ->
+            entity.localPath?.let(localCopyDeleter::isGone) == true
         }
-        return AppResult.Success(LocalCleanup(cleared, keptOffline = kept.size))
+        gone.chunked(SQL_BATCH).forEach { batch -> fileDao.clearLocalPaths(batch.map { it.id }) }
+        return AppResult.Success(LocalCleanup(gone.size, keptOffline = kept.size))
     }
 
     companion object {

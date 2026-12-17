@@ -27,6 +27,8 @@ import com.drdisagree.teledrive.domain.model.FileCategory
 import com.drdisagree.teledrive.domain.model.TransferState
 import com.drdisagree.teledrive.domain.model.TransferType
 import com.drdisagree.teledrive.domain.model.UserPreferences
+import com.drdisagree.teledrive.testing.sharedKeyChannels
+import com.drdisagree.teledrive.testing.testDriveKeys
 import com.drdisagree.teledrive.testing.unused
 import java.io.File
 import java.io.OutputStream
@@ -162,7 +164,8 @@ class EncryptedUploadRoundTripTest {
             override fun exists(name: String) = true
             override fun store(name: String, key: ByteArray) = Unit
         }
-        val codec = ManifestCodec(StreamCrypto(), keys)
+        val driveKeys = testDriveKeys(keys, settings, sharedKeyChannels(setOf(1L)))
+        val codec = ManifestCodec(StreamCrypto(), driveKeys)
         val telegram = object : TelegramClient by unused() {
             override suspend fun getLimits() = TelegramLimits.REGULAR
 
@@ -235,6 +238,7 @@ class EncryptedUploadRoundTripTest {
         val thumbnails = object : ThumbnailStore {
             override suspend fun thumbnailBytes(fileId: String): ByteArray? = null
             override suspend fun uploadThumbnailFile(fileId: String): File? = null
+            override suspend fun telegramThumbnailFile(fileId: String): File? = null
             override suspend fun storeFromDecrypted(fileId: String, plain: File) = Unit
             override suspend fun storeFromStream(
                 fileId: String,
@@ -274,7 +278,6 @@ class EncryptedUploadRoundTripTest {
             override val io = Dispatchers.IO
             override val default = Dispatchers.Default
         }
-        val icons = ApkIconUploader(unused(), unused(), StreamCrypto(), unused(), unused())
         return TransferExecutor(
             messages = namedErrorMessages(),
             storagePaths = paths,
@@ -290,21 +293,21 @@ class EncryptedUploadRoundTripTest {
             ),
             thumbnailStore = thumbnails,
             streamCrypto = StreamCrypto(),
-            wrappedKeyRepository = keys,
+            driveKeys = driveKeys,
             downloadWriter = writer,
             fileImporter = importer,
             settingsRepository = settings,
             filePartDao = database.filePartDao(),
             partUploader = PartUploader(
-                paths, telegram, database.filePartDao(), codec, StreamCrypto(), keys,
-                thumbnails, dispatchers, icons
+                paths, telegram, database.filePartDao(), codec, StreamCrypto(), driveKeys,
+                thumbnails, dispatchers, database.pendingDeleteDao(), unused()
             ),
             partDownloader = PartDownloader(
-                telegram, database.filePartDao(), StreamCrypto(), keys, dispatchers
+                telegram, database.filePartDao(), StreamCrypto(), driveKeys, dispatchers
             ),
-            apkIconUploader = icons,
+            previewUploader = testPreviewUploader(database, telegram, thumbnails),
             localCopyDeleter = unused(),
-            uploadVerifier = UploadVerifier(telegram, StreamCrypto(), keys)
+            uploadVerifier = UploadVerifier(telegram, StreamCrypto(), driveKeys)
         )
     }
 }

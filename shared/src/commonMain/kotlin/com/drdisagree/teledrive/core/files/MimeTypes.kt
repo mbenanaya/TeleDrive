@@ -4,24 +4,49 @@ object MimeTypes {
 
     const val GENERIC = "application/octet-stream"
 
+    val byExtension: Map<String, String> = mapOf(
+        "ts" to "video/mp2t",
+        "m2ts" to "video/mp2t",
+        "mts" to "video/mp2t",
+        "m2t" to "video/mp2t",
+        "avi" to "video/x-msvideo",
+        "wmv" to "video/x-ms-wmv",
+        "flv" to "video/x-flv",
+        "f4v" to "video/x-f4v",
+        "asf" to "video/x-ms-asf",
+        "vob" to "video/mpeg",
+        "3gp" to "video/3gpp",
+        "3g2" to "video/3gpp2",
+        "mkv" to "video/x-matroska",
+        "mka" to "audio/x-matroska",
+        "wma" to "audio/x-ms-wma",
+        "amr" to "audio/amr",
+        "mid" to "audio/midi",
+        "midi" to "audio/midi",
+        "aif" to "audio/aiff",
+        "aiff" to "audio/aiff",
+        "m4b" to "audio/mp4",
+        "flac" to "audio/flac",
+        "opus" to "audio/opus",
+        "7z" to "application/x-7z-compressed",
+        "rar" to "application/vnd.rar",
+        "md" to "text/markdown",
+        "json" to "application/json",
+        "yml" to "application/yaml",
+        "yaml" to "application/yaml",
+        "heic" to "image/heic",
+        "heif" to "image/heif",
+        "apk" to "application/vnd.android.package-archive"
+    )
+
     fun fromFileName(fileName: String): String {
         val extension = fileName.substringAfterLast('.', "").lowercase()
         if (extension.isEmpty()) return GENERIC
-        return platformMimeTypeFromExtension(extension) ?: when (extension) {
-            "mkv" -> "video/x-matroska"
-            "flac" -> "audio/flac"
-            "opus" -> "audio/opus"
-            "7z" -> "application/x-7z-compressed"
-            "rar" -> "application/vnd.rar"
-            "md" -> "text/markdown"
-            "json" -> "application/json"
-            "yml", "yaml" -> "application/yaml"
-            "heic" -> "image/heic"
-            "heif" -> "image/heif"
-            "apk" -> "application/vnd.android.package-archive"
-            else -> GENERIC
-        }
+        return byExtension[extension] ?: platformMimeTypeFromExtension(extension) ?: GENERIC
     }
+
+    fun effective(mimeType: String?, fileName: String): String =
+        mimeType?.takeIf { it.isNotBlank() && it != GENERIC } ?: fromFileName(fileName)
 
     fun isImage(mimeType: String): Boolean = mimeType.startsWith("image/")
 
@@ -42,6 +67,19 @@ object MimeTypes {
                 mimeType == "application/json" ||
                 mimeType == "application/xml" ||
                 mimeType == "application/yaml"
+
+    private val textExtensions = setOf(
+        "txt", "text", "md", "markdown", "log", "ini", "conf", "cfg", "toml", "env", "properties",
+        "json", "jsonc", "xml", "yaml", "yml", "html", "htm", "css", "scss", "less", "js", "mjs",
+        "cjs", "jsx", "tsx", "dart", "py", "java", "kt", "kts", "swift", "c", "h", "cpp", "hpp",
+        "cc", "cs", "go", "rs", "rb", "php", "sh", "bash", "zsh", "fish", "bat", "cmd", "ps1",
+        "sql", "srt", "vtt", "ass", "gradle", "lua", "r", "tex", "pl", "scala", "groovy", "vue",
+        "svelte", "proto", "graphql", "gql", "dockerfile", "makefile", "cmake", "nfo", "diff", "patch"
+    )
+
+    fun isTextName(fileName: String): Boolean =
+        fileName.substringAfterLast('.', "").lowercase() in textExtensions ||
+                fileName.lowercase() in setOf("dockerfile", "makefile", "license", "readme")
 
     fun isArchive(mimeType: String): Boolean = mimeType in setOf(
         "application/zip",

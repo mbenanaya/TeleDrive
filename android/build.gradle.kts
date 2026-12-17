@@ -9,7 +9,7 @@ plugins {
 android {
     namespace = "com.drdisagree.teledrive"
     compileSdk {
-        version = release(37)
+        version = release(37) { minorApiLevel = 2 }
     }
 
     defaultConfig {
@@ -23,12 +23,21 @@ android {
     }
 
     val splitAbis = providers.gradleProperty("splitAbis").orNull?.toBoolean() ?: true
+    val targetAbi = (providers.gradleProperty("abi").orNull
+        ?: providers.gradleProperty("android.injected.build.abi").orNull)
+        ?.substringBefore(',')
+        ?.takeIf { it.isNotBlank() }
+
     splits {
         abi {
-            isEnable = splitAbis
+            isEnable = splitAbis || targetAbi != null
             reset()
-            include("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
-            isUniversalApk = splitAbis
+            if (targetAbi != null) {
+                include(targetAbi)
+            } else {
+                include("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+            }
+            isUniversalApk = splitAbis && targetAbi == null
         }
     }
 
@@ -60,10 +69,15 @@ android {
                 signingConfig = signingConfigs.getByName("release")
             }
         }
+        create("review") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
+        }
     }
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
     }
     buildFeatures {
         compose = true
@@ -142,12 +156,12 @@ dependencies {
 
     implementation(libs.coil.compose)
     implementation(libs.coil.video)
+    implementation(libs.coil.gif)
     implementation(libs.telephoto.zoomable.coil)
 
     implementation(libs.androidx.biometric)
     implementation(libs.androidx.documentfile)
     implementation(libs.androidx.exifinterface)
-    implementation(libs.zip4j)
     implementation(libs.zxing.core)
     implementation(libs.tdlib)
 

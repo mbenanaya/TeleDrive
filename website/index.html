@@ -217,7 +217,7 @@
       <dl class="features__list">
         <div class="feature">
           <dt>Automatic backup</dt>
-          <dd>Photos and chosen folders upload on their own on Android, with schedules, Wi-Fi and charging rules, and exclusion patterns.</dd>
+          <dd>Photos and chosen folders upload on their own on Android, with schedules, Wi-Fi and charging rules, and exclusion patterns. Each folder can keep every version of a changed file or replace it.</dd>
         </div>
         <div class="feature">
           <dt>Streaming</dt>
@@ -233,7 +233,7 @@
         </div>
         <div class="feature">
           <dt>Several drives</dt>
-          <dd>Separate channels for personal, work or photos, all on one account.</dd>
+          <dd>Separate channels for personal, work or photos, all on one account, each backing up its own folders.</dd>
         </div>
         <div class="feature">
           <dt>Share sheet</dt>
@@ -402,6 +402,13 @@
                 <p>Or the .deb on Ubuntu 24.04, Debian 13 or newer:</p>
                 <div class="cmd">
                   <code data-slot="deb-command">sudo apt install ./teledrive_&lt;version&gt;_amd64.deb</code>
+                  <button class="cmd__copy" type="button" data-copy aria-label="Copy install command">
+                    <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg><span data-copy-label>Copy</span>
+                  </button>
+                </div>
+                <p>Or the .rpm on Fedora:</p>
+                <div class="cmd">
+                  <code data-slot="rpm-command">sudo dnf install ./teledrive-&lt;version&gt;.x86_64.rpm</code>
                   <button class="cmd__copy" type="button" data-copy aria-label="Copy install command">
                     <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg><span data-copy-label>Copy</span>
                   </button>

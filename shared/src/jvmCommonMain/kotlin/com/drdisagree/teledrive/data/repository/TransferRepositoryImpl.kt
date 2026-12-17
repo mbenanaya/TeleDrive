@@ -3,18 +3,21 @@ package com.drdisagree.teledrive.data.repository
 import com.drdisagree.teledrive.core.common.AppError
 import com.drdisagree.teledrive.core.common.AppResult
 import com.drdisagree.teledrive.core.common.SafeLog
+import com.drdisagree.teledrive.core.crypto.DriveKeys
 import com.drdisagree.teledrive.core.files.StorageInspector
 import com.drdisagree.teledrive.core.telegram.TelegramClient
 import com.drdisagree.teledrive.core.telegram.TelegramException
 import com.drdisagree.teledrive.core.telegram.TelegramLimits
 import com.drdisagree.teledrive.core.transfer.BackupSessionTracker
 import com.drdisagree.teledrive.core.transfer.FileParts
+import com.drdisagree.teledrive.core.transfer.MissingSourceCleaner
 import com.drdisagree.teledrive.core.transfer.TransferScheduler
 import com.drdisagree.teledrive.data.local.dao.FileDao
 import com.drdisagree.teledrive.data.local.dao.TransferDao
 import com.drdisagree.teledrive.data.local.entity.TransferEntity
 import com.drdisagree.teledrive.data.mapper.toDomain
 import com.drdisagree.teledrive.domain.model.BackupState
+import com.drdisagree.teledrive.domain.model.TransferProgress
 import com.drdisagree.teledrive.domain.model.TransferSection
 import com.drdisagree.teledrive.domain.model.TransferState
 import com.drdisagree.teledrive.domain.model.TransferTask
@@ -23,6 +26,7 @@ import com.drdisagree.teledrive.domain.repository.SettingsRepository
 import com.drdisagree.teledrive.domain.repository.TransferRepository
 import com.drdisagree.teledrive.domain.usecase.ValidateUploadUseCase
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
@@ -38,29 +42,40 @@ class TransferRepositoryImpl(
     private val settingsRepository: SettingsRepository,
     private val validateUpload: ValidateUploadUseCase,
     private val storageInspector: StorageInspector,
-    private val backupSessionTracker: BackupSessionTracker
+    private val backupSessionTracker: BackupSessionTracker,
+    private val driveKeys: DriveKeys,
+    private val missingSourceCleaner: MissingSourceCleaner
 ) : TransferRepository {
 
     private val enqueueLock = Mutex()
 
     override fun observeSection(
         section: TransferSection,
-        limit: Int
+        limit: Int,
+        chatId: Long?
     ): Flow<List<TransferTask>> = when (section) {
-        TransferSection.ACTIVE -> transferDao.observeActive(limit)
-        TransferSection.PAUSED -> transferDao.observePaused(limit)
-        TransferSection.FAILED -> transferDao.observeFailed(limit)
-        TransferSection.COMPLETED -> transferDao.observeCompleted(limit)
+        TransferSection.ACTIVE -> transferDao.observeActive(limit, chatId)
+        TransferSection.PAUSED -> transferDao.observePaused(limit, chatId)
+        TransferSection.FAILED -> transferDao.observeFailed(limit, chatId)
+        TransferSection.COMPLETED -> transferDao.observeCompleted(limit, chatId)
     }.map { list -> list.map { it.toDomain() } }
 
-    override fun observeSectionCount(section: TransferSection): Flow<Int> = when (section) {
-        TransferSection.ACTIVE -> transferDao.observeActiveCount()
-        TransferSection.PAUSED -> transferDao.observeCountByState(TransferState.PAUSED)
-        TransferSection.FAILED -> transferDao.observeCountByState(TransferState.FAILED)
-        TransferSection.COMPLETED -> transferDao.observeCountByState(TransferState.COMPLETED)
-    }
+    override fun observeSectionCount(section: TransferSection, chatId: Long?): Flow<Int> =
+        when (section) {
+            TransferSection.ACTIVE -> transferDao.observeActiveCount(chatId)
+            TransferSection.PAUSED -> transferDao.observeCountByState(TransferState.PAUSED, chatId)
+            TransferSection.FAILED -> transferDao.observeCountByState(TransferState.FAILED, chatId)
+            TransferSection.COMPLETED ->
+                transferDao.observeCountByState(TransferState.COMPLETED, chatId)
+        }
 
-    override fun observeActiveCount(): Flow<Int> = transferDao.observeActiveCount()
+    override fun observeActiveCount(chatId: Long?): Flow<Int> =
+        transferDao.observeActiveCount(chatId)
+
+    override fun observeActiveProgress(chatId: Long?): Flow<TransferProgress> =
+        transferDao.observeActiveTotals(chatId)
+            .map { TransferProgress(it.count, it.totalBytes, it.doneBytes) }
+            .distinctUntilChanged()
 
     override fun observeActiveForFile(fileId: String): Flow<TransferTask?> =
         transferDao.observeActiveForFile(fileId).map { it?.toDomain() }
@@ -76,13 +91,14 @@ class TransferRepositoryImpl(
      * dropped.
      */
     override suspend fun enqueuePendingUploads(): AppResult<Int> {
+        missingSourceCleaner.sweep()
         val chatId = settingsRepository.preferences.first().storageChatId
         val pending = fileDao.localOnlyFileIds(chatId)
         val orphaned = fileDao.queuedWithoutTransferFileIds(chatId)
         val requeue = mutableListOf<String>()
         if (orphaned.isNotEmpty()) {
             val phantoms = mutableListOf<String>()
-            fileDao.byIds(orphaned).forEach { entity ->
+            orphaned.chunked(SQL_BATCH).flatMap { fileDao.byIds(it) }.forEach { entity ->
                 val exists = entity.localPath?.let { File(it).exists() } == true
                 when {
                     exists -> requeue.add(entity.id)
@@ -90,12 +106,10 @@ class TransferRepositoryImpl(
                     else -> fileDao.setBackupState(entity.id, BackupState.NONE)
                 }
             }
-            if (requeue.isNotEmpty()) {
-                fileDao.setBackupStates(requeue, BackupState.NONE)
-            }
+            requeue.chunked(SQL_BATCH).forEach { fileDao.setBackupStates(it, BackupState.NONE) }
             if (phantoms.isNotEmpty()) {
                 SafeLog.w(TAG, "Dropping ${phantoms.size} queued records with no bytes left")
-                fileDao.deleteByIds(phantoms)
+                phantoms.chunked(SQL_BATCH).forEach { fileDao.deleteByIds(it) }
             }
         }
         return AppResult.Success(
@@ -167,7 +181,7 @@ class TransferRepositoryImpl(
                 if (fileId in alreadyQueued) continue
                 val entity = fileDao.byId(fileId) ?: continue
                 if (entity.localPath == null) continue
-                val scratch = if (prefs.encryptFiles) {
+                val scratch = if (driveKeys.encryptsUploads(entity.chatId ?: prefs.storageChatId)) {
                     minOf(entity.sizeBytes, FileParts.PART_SIZE)
                 } else {
                     0
@@ -223,7 +237,7 @@ class TransferRepositoryImpl(
 
         val limits = currentLimits()
         val prefs = settingsRepository.preferences.first()
-        val scratch = if (prefs.encryptFiles) {
+        val scratch = if (driveKeys.encryptsUploads(entity.chatId ?: prefs.storageChatId)) {
             minOf(entity.sizeBytes, FileParts.PART_SIZE)
         } else {
             0
@@ -319,19 +333,19 @@ class TransferRepositoryImpl(
             .forEach { cancel(it) }
     }
 
-    override suspend fun pauseAll() {
-        transferDao.pauseAll(System.currentTimeMillis())
+    override suspend fun pauseAll(chatId: Long?) {
+        transferDao.pauseAll(System.currentTimeMillis(), chatId)
         backupSessionTracker.refreshActive()
     }
 
-    override suspend fun resumeAll() {
-        transferDao.resumeAll(System.currentTimeMillis())
+    override suspend fun resumeAll(chatId: Long?) {
+        transferDao.resumeAll(System.currentTimeMillis(), chatId)
         backupSessionTracker.refreshActive()
         kickWorker()
     }
 
-    override suspend fun cancelAll() {
-        transferDao.cancelAll(System.currentTimeMillis())
+    override suspend fun cancelAll(chatId: Long?) {
+        transferDao.cancelAll(System.currentTimeMillis(), chatId)
         syncFileStates()
         backupSessionTracker.refreshActive()
     }
@@ -351,8 +365,12 @@ class TransferRepositoryImpl(
         }
     }
 
-    override suspend fun clearFinished() {
-        transferDao.clearFinished()
+    override suspend fun retryFailed(chatId: Long?) {
+        if (transferDao.retryFailed(System.currentTimeMillis(), chatId) > 0) kickWorker()
+    }
+
+    override suspend fun clearFinished(chatId: Long?) {
+        transferDao.clearFinished(chatId)
         syncFileStates()
     }
 
@@ -368,6 +386,23 @@ class TransferRepositoryImpl(
         fileDao.clearStaleQueuedStates()
         fileDao.clearStaleFailedStates()
         fileDao.deleteCancelledBackupEntries()
+        missingSourceCleaner.sweep()
+    }
+
+    override suspend fun requeueRunningBackups() {
+        transferDao.requeueRunningBackups()
+    }
+
+    override suspend fun cancelWaitingBackups(
+        chatId: Long,
+        matches: (path: String, sizeBytes: Long) -> Boolean
+    ) {
+        transferDao.waitingBackups(chatId)
+            .filter { transfer ->
+                val path = transfer.fileId?.let { fileDao.byId(it)?.localPath }
+                path != null && matches(path, transfer.sizeBytes)
+            }
+            .forEach { cancel(it.id) }
     }
 
     private suspend fun kickWorker() {

@@ -1,4 +1,4 @@
-<p align="right">English · <a href="README.es.md">Español</a></p>
+<p align="right">English · <a href="docs/README.id.md">Bahasa Indonesia</a> · <a href="docs/README.de.md">Deutsch</a> · <a href="docs/README.es.md">Español</a> · <a href="docs/README.fr.md">Français</a> · <a href="docs/README.it.md">Italiano</a> · <a href="docs/README.pl.md">Polski</a> · <a href="docs/README.pt-BR.md">Português (Brasil)</a> · <a href="docs/README.vi.md">Tiếng Việt</a> · <a href="docs/README.tr.md">Türkçe</a> · <a href="docs/README.ru.md">Русский</a> · <a href="docs/README.uk.md">Українська</a> · <a href="docs/README.ar.md">العربية</a> · <a href="docs/README.fa.md">فارسی</a> · <a href="docs/README.hi.md">हिन्दी</a> · <a href="docs/README.ja.md">日本語</a> · <a href="docs/README.zh-CN.md">简体中文</a> · <a href="docs/README.ko.md">한국어</a></p>
 
 <div align="center">
 
@@ -46,13 +46,13 @@ transfers and the entire UI layer, and all of them browse the same drive.
 
 ## Features
 
-- **Automatic backup**: photos and chosen folders upload on their own on Android, with schedules, Wi-Fi and charging rules, and exclusion patterns
+- **Automatic backup**: chosen folders upload on their own, with schedules and exclusion patterns, plus Wi-Fi and charging rules on Android, and each folder can keep every version of a changed file or replace it
 - **No file size limit**: a 20 GB video is one file in the app, whatever Telegram caps a message at
-- **Encryption**: optional AES-256-GCM for file bodies, names, captions and the folder tree
+- **Encryption**: optional AES-256-GCM for file bodies, names, captions and the folder tree, switched on per drive, new drives with their own key and passphrase
 - **File management**: folders, favorites, hidden and archived items, trash and bulk actions
 - **Streaming**: video and audio play straight from Telegram with seeking, encrypted files included
-- **Previews**: images, PDFs, text and ZIP contents open inline
-- **Multiple drives**: separate channels for personal, work or photos on one account
+- **Previews**: images, text and ZIP contents open inline, and PDFs too on Android
+- **Multiple drives**: separate channels for personal, work or photos on one account, each backing up its own folders
 - **Sharing**: files arrive from the Android share sheet, and identical bytes are never uploaded twice
 - **Transfers**: parallel queue with pause and resume that survives reboots
 - **Recovery**: reinstall, sign in, enter your passphrase, and the whole drive is back
@@ -68,10 +68,11 @@ transfers and the entire UI layer, and all of them browse the same drive.
 
 ### Windows
 
-Download `TeleDrive-<version>.msi` from the [releases page](../../releases) and
-run it. It installs per user with no admin prompt, adds Start menu and desktop
-shortcuts, and uninstalls from Windows Settings. Your session and settings live
-in `%APPDATA%\TeleDrive` and survive reinstalls.
+Download `TeleDrive-<version>.msi` (or `TeleDrive-<version>.exe`) from the
+[releases page](../../releases) and run it. It installs per user with no admin
+prompt, adds Start menu and desktop shortcuts, and uninstalls from Windows
+Settings. Your session and settings live in `%APPDATA%\TeleDrive` and survive
+reinstalls.
 
 ### Linux (x86_64)
 
@@ -91,7 +92,15 @@ there is nothing else to install.
 sudo apt install ./teledrive_<version>_amd64.deb
 ```
 
+**.rpm** (Fedora)
+
+```bash
+sudo dnf install ./teledrive-<version>.x86_64.rpm
+```
+
 Then open TeleDrive from the applications menu.
+
+Your session and settings live in `~/.local/share/TeleDrive`.
 
 ### macOS (Apple Silicon)
 
@@ -156,7 +165,7 @@ pooled with anyone else's, and a rate limit on someone else cannot affect you.
 git clone https://github.com/Mahmud0808/TeleDrive.git
 cd TeleDrive
 ./gradlew :android:installDebug  # Android
-./gradlew :desktop:run           # Windows/Linux desktop
+./gradlew :desktop:run           # Windows, Linux and macOS desktop
 ```
 
 Then in the app:
@@ -182,7 +191,9 @@ Point the build at a full JDK with a `desktopJavaHome` property in your global
 
 ```bash
 ./gradlew :desktop:packageMsi           # Windows installer
+./gradlew :desktop:packageExe           # Windows installer as .exe
 ./gradlew :desktop:packageDebUser       # Linux .deb with system dependencies
+./gradlew :desktop:packageRpmUser       # Linux .rpm with system dependencies
 ./gradlew :desktop:packageAppImage      # Linux AppImage for any distro
 ./gradlew :desktop:packageDmg           # macOS disk image
 ./gradlew :desktop:createDistributable  # portable app folder
@@ -243,13 +254,15 @@ Keystore, DPAPI or the desktop file-key store, and the app shells.
 shared/               # KMP: storage engine, crypto, sync, transfers
 ├── commonMain/           # core, data, domain
 ├── jvmCommonMain/        # JVM pieces both apps use
-├── androidMain/          # Keystore, MediaStore, WorkManager glue
-└── desktopMain/          # tdlight client, platform ciphers, desktop schedulers
+├── androidMain/          # Android logging, MIME types, delete consent, APK icons
+└── desktopMain/          # tdlight client and desktop counterparts
 ui/                   # KMP: every screen, theme and string resource
 ├── commonMain/           # compose resources
-└── jvmCommonMain/        # the entire presentation layer
-android/              # Android shell: workers, notifications, media3 player
-desktop/              # Windows/Linux shell: window, packaging, streaming bridge
+├── jvmCommonMain/        # screens, view models, components
+├── androidMain/          # Android scrollbars, glass, theme colors, insets
+└── desktopMain/          # desktop scrollbars, glass, theme colors, file drop
+android/              # Android shell: Keystore, MediaStore, workers, media3 player
+desktop/              # Desktop shell: window, tray, ciphers, schedulers, packaging
 ```
 
 Stack: Kotlin Multiplatform, Coroutines, Compose Multiplatform, Material 3
@@ -260,10 +273,10 @@ TDLib and tdlight.
 
 | Layer | What is protected |
 | --- | --- |
-| On device | Room and TDLib databases sealed with a random, platform-wrapped key (Android Keystore, Windows DPAPI, or a local file key on Linux). Thumbnails and caches AES-GCM encrypted by default. |
+| On device | TDLib database, Telegram credentials and saved proxy credentials sealed with a random, platform-wrapped key (Android Keystore, Windows DPAPI, or a local file key on Linux and macOS). Thumbnails AES-GCM encrypted by default. The Room index (file names, folder structure, local paths and hashes) is plaintext SQLite, protected by the Android app sandbox or your desktop account permissions, so someone who copies the app data can read that metadata. |
 | In Telegram | With encryption on, the channel holds only sealed bytes, random file names, encrypted captions and an encrypted folder tree. |
 | Key custody | Content keys are random, wrapped by the platform master key, and never leave the device unwrapped. |
-| Recovery | The content key is backed up to your channel, sealed with your passphrase (PBKDF2, 310k iterations). Restoring it on a new device unlocks everything. |
+| Recovery | The content key is backed up to your channel, sealed with your passphrase (PBKDF2, 600k iterations). Restoring it on a new device unlocks everything. |
 
 Someone who reads the channel without your key learns only the file count,
 sizes and timestamps. The passphrase has no reset path, which is the point, so
@@ -285,10 +298,11 @@ set a hint when you create it and keep the passphrase out of the hint.
 ## Testing
 
 ```bash
-./gradlew testDebugUnitTest          # Unit tests covering crypto, key backup,
-                                     # query building, backup decisions, naming
-./gradlew connectedDebugAndroidTest  # Room DAO behaviour on a device
-./gradlew :desktop:test              # Desktop DI graph and platform seams
+./gradlew :shared:desktopTest :ui:desktopTest  # Crypto, key backup, sync, backup
+                                               # decisions, naming, view models
+./gradlew testDebugUnitTest                    # Android query building and DI graph
+./gradlew connectedDebugAndroidTest            # Room DAO behaviour on a device
+./gradlew :desktop:test                        # Desktop DI graph and platform seams
 ```
 
 ## Contributing

@@ -7,14 +7,16 @@ plugins {
 }
 
 kotlin {
-    jvmToolchain(17)
+    jvmToolchain(21)
     compilerOptions {
         freeCompilerArgs.add("-Xexpect-actual-classes")
     }
 
     android {
         namespace = "com.drdisagree.teledrive.ui"
-        compileSdk = 37
+        compileSdk {
+            version = release(37) { minorApiLevel = 2 }
+        }
         minSdk = 26
         experimentalProperties["android.experimental.kmp.enableAndroidResources"] = true
     }
@@ -25,7 +27,10 @@ kotlin {
         val jvmCommonMain = create("jvmCommonMain") {
             dependsOn(commonMain.get())
             dependencies {
-                implementation(libs.zip4j)
+                implementation(libs.archivekodec.io)
+                implementation(libs.datatable)
+                implementation(libs.markdown.renderer.m3)
+                implementation(libs.kitepdf.compose.viewer)
             }
         }
         named("androidMain") {
@@ -67,6 +72,7 @@ kotlin {
                 api(libs.coil.compose)
                 implementation(libs.kotlinx.serialization.json)
                 implementation(libs.zxing.core)
+                implementation(libs.material.kolor)
             }
         }
     }

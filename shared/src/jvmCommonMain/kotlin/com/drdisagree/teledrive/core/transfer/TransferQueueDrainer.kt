@@ -1,5 +1,6 @@
 package com.drdisagree.teledrive.core.transfer
 
+import com.drdisagree.teledrive.core.common.SafeLog
 import com.drdisagree.teledrive.core.network.NetworkMonitor
 import com.drdisagree.teledrive.core.network.NetworkStatus
 import com.drdisagree.teledrive.core.power.PowerMonitor
@@ -12,6 +13,7 @@ import com.drdisagree.teledrive.domain.model.TransferType
 import com.drdisagree.teledrive.domain.model.UserPreferences
 import com.drdisagree.teledrive.domain.repository.SettingsRepository
 import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -33,7 +35,8 @@ class TransferQueueDrainer(
     private val networkMonitor: NetworkMonitor,
     private val powerMonitor: PowerMonitor,
     private val backupResumeScheduler: BackupResumeScheduler,
-    private val damagedUploadNotifier: DamagedUploadNotifier
+    private val damagedUploadNotifier: DamagedUploadNotifier,
+    private val missingSourceCleaner: MissingSourceCleaner
 ) {
 
     private val claimLock = Mutex()
@@ -46,52 +49,63 @@ class TransferQueueDrainer(
         var interrupted = false
         var backupsHeld = false
 
-        coroutineScope {
-            List(MAX_CONCURRENCY) { slot ->
-                launch {
-                    while (true) {
-                        if (isStopped()) {
-                            interrupted = true
-                            return@launch
-                        }
-                        val prefs = settingsRepository.preferences.first()
-                        if (slot >= concurrencyOf(prefs)) {
-                            if (!awaitSlot(slot)) return@launch
-                            continue
-                        }
-                        val status = networkMonitor.currentStatus()
-                        val blocked = status == NetworkStatus.UNAVAILABLE ||
-                                (status == NetworkStatus.METERED && !prefs.allowMeteredTransfers)
-                        if (blocked) {
-                            interrupted = true
-                            return@launch
-                        }
-                        val hold = BackupGate.hold(prefs, status, powerMonitor.isCharging())
-                        val next = claimNextQueued(includeBackups = hold == null)
-                        if (next == null) {
-                            if (hold != null && transferDao.hasQueued(TransferType.BACKUP)) {
-                                backupsHeld = true
+        try {
+            coroutineScope {
+                List(MAX_CONCURRENCY) { slot ->
+                    launch {
+                        while (true) {
+                            if (isStopped()) {
+                                interrupted = true
+                                return@launch
                             }
-                            if (othersBusy()) {
-                                delay(IDLE_POLL_MS.milliseconds)
+                            val prefs = settingsRepository.preferences.first()
+                            if (slot >= concurrencyOf(prefs)) {
+                                if (!awaitSlot(slot)) return@launch
                                 continue
                             }
-                            return@launch
-                        }
-                        try {
-                            runTransfer(next, prefs.transferRetryCount, onTerminalFailure)
-                        } finally {
-                            withContext(NonCancellable) {
-                                claimLock.withLock { executing.remove(next) }
+                            val status = networkMonitor.currentStatus()
+                            val blocked = status == NetworkStatus.UNAVAILABLE ||
+                                    (status == NetworkStatus.METERED &&
+                                            !prefs.allowMeteredTransfers)
+                            if (blocked) {
+                                interrupted = true
+                                return@launch
+                            }
+                            val hold = BackupGate.hold(prefs, status, powerMonitor.isCharging())
+                            val next = claimNextQueued(includeBackups = hold == null)
+                            if (next == null) {
+                                if (hold != null && transferDao.hasQueued(TransferType.BACKUP)) {
+                                    backupsHeld = true
+                                }
+                                if (othersBusy()) {
+                                    delay(IDLE_POLL_MS.milliseconds)
+                                    continue
+                                }
+                                return@launch
+                            }
+                            try {
+                                runTransfer(next, prefs.transferRetryCount, onTerminalFailure)
+                            } finally {
+                                withContext(NonCancellable) {
+                                    claimLock.withLock { executing.remove(next) }
+                                }
                             }
                         }
                     }
-                }
-            }.joinAll()
+                }.joinAll()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            SafeLog.w(TAG, "Draining the transfer queue failed", e)
+            interrupted = true
         }
         if (backupsHeld) scheduleResume()
         if (interrupted) {
-            withContext(NonCancellable) { transferDao.requeueRunning() }
+            withContext(NonCancellable) {
+                claimLock.withLock { executing.clear() }
+                transferDao.requeueRunning()
+            }
             return TransferDrainResult.INTERRUPTED
         }
         return TransferDrainResult.COMPLETED
@@ -144,9 +158,11 @@ class TransferQueueDrainer(
 
     private suspend fun claimNextQueued(includeBackups: Boolean): String? = claimLock.withLock {
         val uploading = executing.values.any { !it.isIncoming }
-        val next = nextClaimable(includeBackups, executing.keys, includeUploads = !uploading)
-            ?: return@withLock null
-        transferDao.setState(next.id, TransferState.RUNNING, System.currentTimeMillis())
+        var next: TransferEntity
+        do {
+            next = nextClaimable(includeBackups, executing.keys, includeUploads = !uploading)
+                ?: return@withLock null
+        } while (transferDao.claimQueued(next.id, System.currentTimeMillis()) == 0)
         executing[next.id] = next.type
         next.id
     }
@@ -170,13 +186,22 @@ class TransferQueueDrainer(
                 }
 
                 is TransferOutcome.Paused -> {
-                    markState(transferId, TransferState.PAUSED)
+                    if (transferDao.byId(transferId)?.state == TransferState.RUNNING) {
+                        markState(transferId, TransferState.PAUSED)
+                    }
                     return
                 }
 
                 is TransferOutcome.Canceled -> {
                     markState(transferId, TransferState.CANCELLED)
                     refreshSession(current.backupSessionId)
+                    return
+                }
+
+                is TransferOutcome.SourceGone -> {
+                    current.fileId?.let { fileId ->
+                        withContext(NonCancellable) { missingSourceCleaner.purge(listOf(fileId)) }
+                    }
                     return
                 }
 
@@ -221,6 +246,7 @@ class TransferQueueDrainer(
     }
 
     private companion object {
+        const val TAG = "TransferQueue"
         const val MAX_CONCURRENCY = 6
         const val SLOT_WAIT_MS = 5_000L
         const val IDLE_POLL_MS = 1_000L

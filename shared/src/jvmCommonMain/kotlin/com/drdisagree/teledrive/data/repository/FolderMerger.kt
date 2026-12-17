@@ -1,6 +1,7 @@
 package com.drdisagree.teledrive.data.repository
 
 import com.drdisagree.teledrive.core.common.SafeLog
+import com.drdisagree.teledrive.core.files.MergedFolders
 import com.drdisagree.teledrive.data.local.dao.FileDao
 import com.drdisagree.teledrive.data.local.dao.FolderDao
 import com.drdisagree.teledrive.data.local.dao.FolderTombstoneDao
@@ -13,13 +14,25 @@ class FolderMerger(
     private val folderDao: FolderDao,
     private val fileDao: FileDao,
     private val tombstoneDao: FolderTombstoneDao,
-    private val database: TeleDriveDatabase
+    private val database: TeleDriveDatabase,
+    private val mergedFolders: MergedFolders
 ) {
 
     suspend fun mergeDuplicates(chatId: Long): Int {
         val merged = database.inImmediateTransaction { mergeAll(chatId) }
         if (merged > 0) SafeLog.d(TAG, "Merged $merged duplicate folders")
         return merged
+    }
+
+    suspend fun moveContents(fromId: String, toId: String) {
+        database.inImmediateTransaction {
+            val now = System.currentTimeMillis()
+            fileDao.moveAllBetweenFolders(fromId, toId)
+            fileDao.retargetTrashedBetweenFolders(fromId, toId)
+            folderDao.reparentChildren(fromId, toId, now)
+            folderDao.retargetTrashedChildren(fromId, toId, now)
+        }
+        mergedFolders.record(fromId, toId)
     }
 
     private suspend fun mergeAll(chatId: Long): Int {
@@ -40,8 +53,11 @@ class FolderMerger(
                     fileDao.retargetTrashedBetweenFolders(loser.id, survivor.id)
                     folderDao.reparentChildren(loser.id, survivor.id, now)
                     folderDao.retargetTrashedChildren(loser.id, survivor.id, now)
-                    tombstoneDao.upsert(listOf(FolderTombstoneEntity(loser.id, chatId, now)))
+                    tombstoneDao.upsert(
+                        listOf(FolderTombstoneEntity(loser.id, chatId, now, mergedInto = survivor.id, pendingPublish = true))
+                    )
                     folderDao.delete(loser.id)
+                    mergedFolders.record(loser.id, survivor.id)
                     merged++
                 }
             }

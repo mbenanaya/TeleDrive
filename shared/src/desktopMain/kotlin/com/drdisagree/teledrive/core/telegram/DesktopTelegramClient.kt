@@ -8,8 +8,16 @@ import com.drdisagree.teledrive.domain.model.LinkMetadata
 import it.tdlight.ClientFactory
 import it.tdlight.ExceptionHandler
 import it.tdlight.Init
+import it.tdlight.TelegramClient as TdNativeClient
 import it.tdlight.UpdatesHandler
 import it.tdlight.jni.TdApi
+import java.io.File
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlin.io.encoding.Base64
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.DelicateCoroutinesApi
@@ -21,10 +29,10 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
@@ -32,19 +40,13 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
-import java.io.File
-import java.util.Locale
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
-import kotlin.io.encoding.Base64
-import kotlin.time.Duration.Companion.milliseconds
-import it.tdlight.TelegramClient as TdNativeClient
 
 /** Twin of the Android TdLibTelegramClient; a behavior change made to one belongs in the other. */
 class DesktopTelegramClient(
@@ -78,6 +80,12 @@ class DesktopTelegramClient(
     private val _authState = MutableStateFlow<TelegramAuthState>(TelegramAuthState.Uninitialized)
     override val authState: StateFlow<TelegramAuthState> = _authState.asStateFlow()
 
+    private val _sessionRevoked = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    override val sessionRevoked: Flow<Unit> = _sessionRevoked.asSharedFlow()
+
+    @Volatile
+    private var signingOut = false
+
     private val _connectionState = MutableStateFlow(TelegramConnectionState.CONNECTING)
     override val connectionState: StateFlow<TelegramConnectionState> =
         _connectionState.asStateFlow()
@@ -87,6 +95,8 @@ class DesktopTelegramClient(
         onBufferOverflow = BufferOverflow.DROP_OLDEST
     )
     private val ownWrites = OwnWrites()
+    private val activeClaims = ConcurrentHashMap<Int, Int>()
+    private val claimCounts = ConcurrentHashMap<Int, Long>()
 
     override suspend fun start(credentials: TelegramCredentials) {
         clientMutex.withLock {
@@ -190,11 +200,15 @@ class DesktopTelegramClient(
             is TdApi.AuthorizationStateWaitRegistration ->
                 _authState.value = TelegramAuthState.RegistrationRequired
 
-            is TdApi.AuthorizationStateReady ->
+            is TdApi.AuthorizationStateReady -> {
+                signingOut = false
                 _authState.value = TelegramAuthState.Ready
+            }
 
-            is TdApi.AuthorizationStateLoggingOut ->
+            is TdApi.AuthorizationStateLoggingOut -> {
+                if (!signingOut) _sessionRevoked.tryEmit(Unit)
                 _authState.value = TelegramAuthState.LoggingOut
+            }
 
             is TdApi.AuthorizationStateClosing ->
                 _authState.value = TelegramAuthState.Initializing
@@ -359,6 +373,7 @@ class DesktopTelegramClient(
      * account stuck.
      */
     override suspend fun logout() {
+        signingOut = true
         runCatching { send(TdApi.LogOut()) }
             .onFailure { SafeLog.w(TAG, "Remote sign out failed, dropping session locally") }
         runCatching { send(TdApi.Close()) }
@@ -382,7 +397,8 @@ class DesktopTelegramClient(
             username = user.usernames?.editableUsername?.takeIf { it.isNotEmpty() }
                 ?: user.usernames?.activeUsernames?.firstOrNull(),
             phoneNumber = user.phoneNumber,
-            isPremium = user.isPremium
+            isPremium = user.isPremium,
+            photoPath = user.profilePhoto?.small?.let { runCatching { downloadedPhoto(it) }.getOrNull() }
         )
     }
 
@@ -467,7 +483,7 @@ class DesktopTelegramClient(
     }
 
     override suspend fun getLimits(): TelegramLimits =
-        TelegramLimits.forPremium(getCurrentUser().isPremium)
+        TelegramLimits.forPremium(send<TdApi.User>(TdApi.GetMe()).isPremium)
 
     override suspend fun ensureStorageChat(knownChatId: Long?): Long =
         storageChatMutex.withLock {
@@ -578,10 +594,29 @@ class DesktopTelegramClient(
         return title
     }
 
+    override suspend fun setChannelPhoto(chatId: Long, path: String?): String? {
+        awaitAuthorized()
+        val before = send<TdApi.Chat>(TdApi.GetChat(chatId)).photo?.small?.id
+        val photo = path?.let { TdApi.InputChatPhotoStatic(TdApi.InputFileLocal(it)) }
+        send<TdApi.Ok>(TdApi.SetChatPhoto(chatId, photo))
+        if (path == null) return null
+        val changed = withTimeoutOrNull(PHOTO_UPDATE_WAIT_MS.milliseconds) {
+            while (send<TdApi.Chat>(TdApi.GetChat(chatId)).photo?.small?.id == before) {
+                delay(PHOTO_UPDATE_POLL_MS.milliseconds)
+            }
+            true
+        } ?: false
+        return if (changed) fetchChannelPhoto(chatId) else null
+    }
+
     override suspend fun fetchChannelPhoto(chatId: Long): String? {
         awaitAuthorized()
         val chat = send<TdApi.Chat>(TdApi.GetChat(chatId))
         val photo = chat.photo?.small ?: return null
+        return downloadedPhoto(photo)
+    }
+
+    private suspend fun downloadedPhoto(photo: TdApi.File): String? {
         photo.local?.path?.takeIf { it.isNotEmpty() && File(it).exists() }?.let { return it }
         val downloaded = send<TdApi.File>(
             TdApi.DownloadFile(photo.id, PHOTO_PRIORITY, 0, 0, true)
@@ -666,8 +701,11 @@ class DesktopTelegramClient(
             runCatchingCancellable {
                 val chat = send<TdApi.Chat>(TdApi.GetChat(chatId))
                 val type = chat.type as? TdApi.ChatTypeSupergroup ?: return@runCatchingCancellable null
-                if (!type.isChannel || !isDriveTitle(chat.title)) return@runCatchingCancellable null
+                if (!type.isChannel) return@runCatchingCancellable null
                 if (!isOwnPrivateChannel(type.supergroupId)) return@runCatchingCancellable null
+                if (!isDriveTitle(chat.title) && !hasStorageMarker(type.supergroupId)) {
+                    return@runCatchingCancellable null
+                }
                 StorageChannel(
                     chatId = chatId,
                     title = chat.title,
@@ -995,53 +1033,63 @@ class DesktopTelegramClient(
             val file: TdApi.File = remoteFile(remoteFileId)
             val fileId = file.id
             downloadedFileId.complete(fileId)
-
-            file.readyPath()?.let { path ->
-                trySend(TelegramDownloadEvent.Completed(path, file.size))
-                close()
-            }
-
-            if (!isClosedForSend) {
-                if (file.local?.isDownloadingCompleted == true) {
-                    send<TdApi.Ok>(TdApi.DeleteFile(fileId))
-                }
-                val started: TdApi.File =
-                    send(TdApi.DownloadFile(fileId, DOWNLOAD_PRIORITY, 0, 0, false))
-                started.readyPath()?.let { path ->
-                    trySend(TelegramDownloadEvent.Completed(path, started.size))
+            claimFile(fileId)
+            try {
+                file.readyPath()?.let { path ->
+                    trySend(TelegramDownloadEvent.Completed(path, file.size))
                     close()
                 }
-            }
 
-            val resumer = launch {
-                while (true) {
-                    delay(DOWNLOAD_RESUME_INTERVAL_MS)
-                    val current = runCatching { send<TdApi.File>(TdApi.GetFile(fileId)) }.getOrNull()
-                        ?: continue
-                    if (current.local?.isDownloadingCompleted == true) break
-                    if (current.local?.isDownloadingActive != true) {
-                        runCatching {
-                            send<TdApi.File>(
-                                TdApi.DownloadFile(fileId, DOWNLOAD_PRIORITY, 0, 0, false)
+                if (!isClosedForSend) {
+                    if (file.local?.isDownloadingCompleted == true) {
+                        send<TdApi.Ok>(TdApi.DeleteFile(fileId))
+                    }
+                    val started: TdApi.File =
+                        send(TdApi.DownloadFile(fileId, DOWNLOAD_PRIORITY, 0, 0, false))
+                    started.readyPath()?.let { path ->
+                        trySend(TelegramDownloadEvent.Completed(path, started.size))
+                        close()
+                    }
+                }
+
+                val resumer = launch {
+                    while (true) {
+                        delay(DOWNLOAD_RESUME_INTERVAL_MS)
+                        val current = runCatching {
+                            send<TdApi.File>(TdApi.GetFile(fileId))
+                        }.getOrNull() ?: continue
+                        if (current.local?.isDownloadingCompleted == true) break
+                        if (current.local?.isDownloadingActive != true) {
+                            SafeLog.w(
+                                TAG,
+                                "Download of file $fileId stalled at " +
+                                        "${current.local?.downloadedSize ?: 0} of ${current.size}, restarting"
                             )
+                            runCatching {
+                                send<TdApi.File>(
+                                    TdApi.DownloadFile(fileId, DOWNLOAD_PRIORITY, 0, 0, false)
+                                )
+                            }.onFailure { SafeLog.w(TAG, "Download restart of file $fileId failed", it) }
                         }
                     }
                 }
-            }
 
-            awaitClose {
-                resumer.cancel()
-                job.cancel()
-                client?.send(TdApi.CancelDownloadFile(fileId, true)) { }
+                awaitClose {
+                    resumer.cancel()
+                    job.cancel()
+                    client?.send(TdApi.CancelDownloadFile(fileId, true)) { }
+                }
+            } finally {
+                releaseFile(fileId)
             }
         }.buffer(capacity = 64)
 
     override suspend fun fetchThumbnail(chatId: Long, messageId: Long): ByteArray? {
         val message = runCatching { send(TdApi.GetMessage(chatId, messageId)) }.getOrNull()
             ?: return null
-        val document = (message.content as? TdApi.MessageDocument)?.document ?: return null
+        val content = message.content
 
-        document.thumbnail?.file?.let { thumbnailFile ->
+        content.thumbnailFile()?.let { thumbnailFile ->
             val downloaded = runCatching {
                 send(TdApi.DownloadFile(thumbnailFile.id, THUMBNAIL_PRIORITY, 0, 0, true))
             }.getOrNull()
@@ -1050,7 +1098,7 @@ class DesktopTelegramClient(
                 runCatching { File(path).readBytes() }.getOrNull()?.let { return it }
             }
         }
-        return document.minithumbnail?.data
+        return content.miniThumbnailData()
     }
 
     private suspend fun remoteFile(remoteFileId: String): TdApi.File = try {
@@ -1079,6 +1127,19 @@ class DesktopTelegramClient(
     override suspend fun cancelFileDownload(fileId: Int) {
         send(TdApi.CancelDownloadFile(fileId, false))
     }
+
+    override fun claimFile(fileId: Int) {
+        activeClaims.merge(fileId, 1, Int::plus)
+        claimCounts.merge(fileId, 1L, Long::plus)
+    }
+
+    override fun releaseFile(fileId: Int) {
+        activeClaims.computeIfPresent(fileId) { _, count -> (count - 1).takeIf { it > 0 } }
+    }
+
+    override fun isFileClaimed(fileId: Int): Boolean = activeClaims.containsKey(fileId)
+
+    override fun fileClaimCount(fileId: Int): Long = claimCounts[fileId] ?: 0
 
     override suspend fun clearDownloadedFiles() {
         if (client == null) {
@@ -1371,6 +1432,8 @@ class DesktopTelegramClient(
         private const val HISTORY_RETRIES = 3
         private const val HISTORY_RETRY_MS = 400L
         private const val PHOTO_PRIORITY = 16
+        private const val PHOTO_UPDATE_WAIT_MS = 15_000L
+        private const val PHOTO_UPDATE_POLL_MS = 500L
         private const val MAX_LABEL_LENGTH = 48
         private const val STORAGE_CHAT_TITLE = "TeleDrive"
         private const val WRONG_DATABASE_KEY_CODE = 401

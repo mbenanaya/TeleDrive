@@ -16,6 +16,7 @@ import com.drdisagree.teledrive.data.local.entity.GalleryRowEntity
 import com.drdisagree.teledrive.data.local.entity.HomeAggregates
 import com.drdisagree.teledrive.data.local.entity.LocalCopyRef
 import com.drdisagree.teledrive.domain.model.BackupState
+import com.drdisagree.teledrive.domain.model.FileCategory
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -36,10 +37,13 @@ interface FileDao {
     suspend fun liveMatchesBySize(sizeBytes: Long, chatId: Long?): List<FileEntity>
 
     @Query(
-        """SELECT category, COUNT(*) AS fileCount, SUM(sizeBytes) AS totalBytes
+        """WITH RECURSIVE $HIDDEN_TREE, $ARCHIVED_TREE
+           SELECT category, COUNT(*) AS fileCount, SUM(sizeBytes) AS totalBytes
              FROM files
-            WHERE chatId IS :chatId AND trashedAt IS NULL
+            WHERE chatId IS :chatId AND trashedAt IS NULL AND messageId IS NOT NULL
               AND isHidden = 0 AND isArchived = 0
+              AND (folderId IS NULL OR folderId NOT IN (SELECT id FROM hidden_folders))
+              AND (folderId IS NULL OR folderId NOT IN (SELECT id FROM archived_folders))
             GROUP BY category
             ORDER BY totalBytes DESC"""
     )
@@ -66,8 +70,8 @@ interface FileDao {
     @Query("UPDATE files SET preTrashFolderId = :to WHERE preTrashFolderId = :from")
     suspend fun retargetTrashedBetweenFolders(from: String, to: String)
 
-    @Query("SELECT COUNT(*) FROM files WHERE pendingPublish = 1")
-    fun observePendingPublishCount(): Flow<Int>
+    @Query("SELECT COUNT(*) FROM files WHERE pendingPublish = 1 AND chatId IS :chatId")
+    fun observePendingPublishCount(chatId: Long?): Flow<Int>
 
     @Query("SELECT * FROM files WHERE pendingPublish = 1 LIMIT :limit")
     suspend fun pendingPublish(limit: Int): List<FileEntity>
@@ -108,15 +112,21 @@ interface FileDao {
     fun observeGalleryDays(query: RoomRawQuery): Flow<List<GalleryDayRow>>
 
     @RawQuery(observedEntities = [FileEntity::class, FolderEntity::class])
+    fun observeMediaAlbums(query: RoomRawQuery): Flow<List<AlbumSummary>>
+
+    @RawQuery(observedEntities = [FileEntity::class, FolderEntity::class])
     fun observeList(query: RoomRawQuery): Flow<List<FileEntity>>
 
     @RawQuery
     suspend fun idList(query: RoomRawQuery): List<String>
 
     @Query(
-        """SELECT * FROM files
+        """WITH RECURSIVE $HIDDEN_TREE, $ARCHIVED_TREE
+           SELECT * FROM files
            WHERE trashedAt IS NULL AND chatId IS :chatId AND isHidden = 0 AND isArchived = 0
-           ORDER BY addedAt DESC LIMIT :limit"""
+             AND (folderId IS NULL OR folderId NOT IN (SELECT id FROM hidden_folders))
+             AND (folderId IS NULL OR folderId NOT IN (SELECT id FROM archived_folders))
+           ORDER BY addedAt DESC, id ASC LIMIT :limit"""
     )
     fun observeRecent(limit: Int, chatId: Long?): Flow<List<FileEntity>>
 
@@ -196,8 +206,11 @@ interface FileDao {
     )
     fun observeHomeAggregates(chatId: Long?): Flow<HomeAggregates>
 
-    @Query("UPDATE files SET name = :name, modifiedAt = :modifiedAt WHERE id = :id")
-    suspend fun rename(id: String, name: String, modifiedAt: Long)
+    @Query("UPDATE files SET name = :name, nameKey = :nameKey, modifiedAt = :modifiedAt WHERE id = :id")
+    suspend fun rename(id: String, name: String, nameKey: String, modifiedAt: Long)
+
+    @Query("UPDATE files SET category = :category WHERE id = :id")
+    suspend fun setCategory(id: String, category: FileCategory)
 
     @Query("UPDATE files SET folderId = :folderId, modifiedAt = :modifiedAt WHERE id IN (:ids)")
     suspend fun move(ids: List<String>, folderId: String?, modifiedAt: Long)
@@ -258,6 +271,15 @@ interface FileDao {
     @Query("UPDATE files SET contentHash = :contentHash WHERE id = :id")
     suspend fun setContentHash(id: String, contentHash: String)
 
+    @Query("UPDATE files SET iconFileId = :iconFileId WHERE id = :id")
+    suspend fun setIconFileId(id: String, iconFileId: String?)
+
+    @Query("UPDATE files SET remoteFileId = :remoteFileId WHERE id = :id")
+    suspend fun setRemoteFileId(id: String, remoteFileId: String)
+
+    @Query("SELECT iconFileId FROM files WHERE iconFileId IN (:iconFileIds)")
+    suspend fun iconReferences(iconFileIds: List<String>): List<String>
+
     @Query("UPDATE files SET isAvailableOffline = :available WHERE id IN (:ids)")
     suspend fun setAvailableOffline(ids: List<String>, available: Boolean)
 
@@ -309,6 +331,22 @@ interface FileDao {
     suspend fun clearStaleFailedStates(): Int
 
     @Query(
+        """SELECT DISTINCT folderId FROM files
+           WHERE folderId IS NOT NULL AND messageId IS NULL AND trashedAt IS NULL
+             AND id IN (
+                 SELECT fileId FROM transfers
+                  WHERE fileId IS NOT NULL
+                    AND backupSessionId IS NOT NULL
+                    AND state = 'CANCELLED'
+             )
+             AND id NOT IN (
+                 SELECT fileId FROM transfers
+                  WHERE fileId IS NOT NULL AND state != 'CANCELLED'
+             )"""
+    )
+    suspend fun cancelledBackupFolderIds(): List<String>
+
+    @Query(
         """DELETE FROM files
            WHERE messageId IS NULL AND trashedAt IS NULL
              AND id IN (
@@ -355,6 +393,9 @@ interface FileDao {
 
     @Query("UPDATE files SET localPath = :localPath WHERE id = :id")
     suspend fun setLocalPath(id: String, localPath: String?)
+
+    @Query("UPDATE files SET localPath = NULL WHERE id IN (:ids)")
+    suspend fun clearLocalPaths(ids: List<String>)
 
     @Query(
         """UPDATE files SET trashedAt = :trashedAt, preTrashFolderId = folderId, folderId = NULL
@@ -491,6 +532,18 @@ interface FileDao {
     suspend fun localOnlyFileIds(chatId: Long?): List<String>
 
     @Query(
+        """SELECT id, localPath FROM files
+           WHERE messageId IS NULL
+             AND remoteFileId IS NULL
+             AND localPath IS NOT NULL
+             AND id NOT IN (
+                 SELECT fileId FROM transfers
+                  WHERE fileId IS NOT NULL AND state = 'RUNNING'
+             )"""
+    )
+    suspend fun unsentLocalCopies(): List<LocalCopyRef>
+
+    @Query(
         """SELECT id FROM files
            WHERE trashedAt IS NULL
              AND messageId IS NULL
@@ -502,33 +555,6 @@ interface FileDao {
              )"""
     )
     suspend fun queuedWithoutTransferFileIds(chatId: Long?): List<String>
-
-    @Query(
-        """SELECT f.folderId AS folderId,
-                  fo.name AS name,
-                  COUNT(*) AS itemCount,
-                  MAX(f.modifiedAt) AS latestAt,
-                  (SELECT c.id FROM files c
-                     WHERE c.folderId IS f.folderId
-                       AND c.trashedAt IS NULL
-                       AND c.category IN ('IMAGE', 'VIDEO')
-                       AND (:showHidden = 1 OR c.isHidden = 0)
-                       AND (:showArchived = 1 OR c.isArchived = 0)
-                     ORDER BY c.modifiedAt DESC LIMIT 1) AS coverFileId
-           FROM files f
-           LEFT JOIN folders fo ON fo.id = f.folderId
-           WHERE f.trashedAt IS NULL AND f.chatId IS :chatId
-             AND f.category IN ('IMAGE', 'VIDEO')
-             AND (:showHidden = 1 OR f.isHidden = 0)
-             AND (:showArchived = 1 OR f.isArchived = 0)
-           GROUP BY f.folderId
-           ORDER BY latestAt DESC"""
-    )
-    fun observeAlbumsScoped(
-        showHidden: Boolean,
-        showArchived: Boolean,
-        chatId: Long?
-    ): Flow<List<AlbumSummary>>
 
     @Query("SELECT name FROM files WHERE folderId IS :folderId AND trashedAt IS NULL")
     suspend fun namesInFolder(folderId: String?): List<String>

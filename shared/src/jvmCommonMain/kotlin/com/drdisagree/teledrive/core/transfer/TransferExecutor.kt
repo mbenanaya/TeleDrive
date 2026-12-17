@@ -1,9 +1,9 @@
 package com.drdisagree.teledrive.core.transfer
 
-import com.drdisagree.teledrive.core.crypto.CryptoKeys
+import com.drdisagree.teledrive.core.common.SafeLog
+import com.drdisagree.teledrive.core.crypto.DriveKeys
 import com.drdisagree.teledrive.core.crypto.KeyUnavailableException
 import com.drdisagree.teledrive.core.crypto.StreamCrypto
-import com.drdisagree.teledrive.core.crypto.WrappedKeyRepository
 import com.drdisagree.teledrive.core.files.AppStoragePaths
 import com.drdisagree.teledrive.core.files.DownloadWriter
 import com.drdisagree.teledrive.core.files.FileImporter
@@ -34,7 +34,9 @@ import com.drdisagree.teledrive.domain.model.TransferStage
 import com.drdisagree.teledrive.domain.model.TransferState
 import com.drdisagree.teledrive.domain.model.TransferType
 import com.drdisagree.teledrive.domain.repository.SettingsRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -45,6 +47,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import java.io.FilterOutputStream
+import java.security.MessageDigest
 import java.util.UUID
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -63,14 +67,14 @@ class TransferExecutor(
     private val folderPathResolver: FolderPathResolver,
     private val thumbnailStore: ThumbnailStore,
     private val streamCrypto: StreamCrypto,
-    private val wrappedKeyRepository: WrappedKeyRepository,
+    private val driveKeys: DriveKeys,
     private val downloadWriter: DownloadWriter,
     private val fileImporter: FileImporter,
     private val settingsRepository: SettingsRepository,
     private val filePartDao: FilePartDao,
     private val partUploader: PartUploader,
     private val partDownloader: PartDownloader,
-    private val apkIconUploader: ApkIconUploader,
+    private val previewUploader: PreviewUploader,
     private val localCopyDeleter: LocalCopyDeleter,
     private val uploadVerifier: UploadVerifier
 ) {
@@ -98,13 +102,34 @@ class TransferExecutor(
         }
     }
 
-    suspend fun execute(transfer: TransferEntity): TransferOutcome = try {
-        when (transfer.type) {
-            TransferType.UPLOAD, TransferType.BACKUP -> executeUpload(transfer)
-            TransferType.DOWNLOAD, TransferType.RESTORE -> executeDownload(transfer)
+    suspend fun execute(transfer: TransferEntity): TransferOutcome {
+        val outcome = try {
+            when (transfer.type) {
+                TransferType.UPLOAD, TransferType.BACKUP -> executeUpload(transfer)
+                TransferType.DOWNLOAD, TransferType.RESTORE -> executeDownload(transfer)
+            }
+        } catch (_: KeyUnavailableException) {
+            TransferOutcome.Failed(messages.keyMissing)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            SafeLog.w(TAG, "Transfer ${transfer.id} failed unexpectedly", e)
+            TransferOutcome.Failed(messages.unexpected)
         }
-    } catch (_: KeyUnavailableException) {
-        TransferOutcome.Failed(messages.keyMissing)
+        return if (outcome is TransferOutcome.Failed && sourceGone(transfer)) {
+            TransferOutcome.SourceGone
+        } else {
+            outcome
+        }
+    }
+
+    private suspend fun sourceGone(transfer: TransferEntity): Boolean {
+        if (transfer.type != TransferType.UPLOAD && transfer.type != TransferType.BACKUP) return false
+        val entity = transfer.fileId?.let { fileDao.byId(it) } ?: return false
+        val localPath = entity.localPath ?: return false
+        return entity.messageId == null &&
+                entity.remoteFileId == null &&
+                MissingSourceCleaner.isGone(File(localPath))
     }
 
     private suspend fun executeUpload(transfer: TransferEntity): TransferOutcome {
@@ -126,9 +151,10 @@ class TransferExecutor(
                 }
             }
 
-        val encrypt = prefs.encryptFiles && prefs.keyBackupCreated
+        val encrypt = driveKeys.shouldEncrypt(chatId)
         val uploadSize = sourceFile.length()
         val sizeChanged = entity.sizeBytes != uploadSize
+        val previousIcon = entity.iconFileId
         val hashUpFront = uploadSize <= EAGER_HASH_LIMIT ||
                 !splitsIntoParts(entity, sourceFile, encrypt)
         val contentHash = when {
@@ -139,13 +165,23 @@ class TransferExecutor(
         if (sizeChanged || (contentHash != null && contentHash != entity.contentHash)) {
             fileDao.upsert(entity.copy(sizeBytes = uploadSize, contentHash = contentHash))
         }
+        val contentChanged = entity.messageId != null && (sizeChanged ||
+                (contentHash != null && entity.contentHash != null && contentHash != entity.contentHash))
         val supersededMessageId = entity.messageId
             ?.takeIf { transfer.type != TransferType.BACKUP }
             ?.takeIf { entity.chatId == chatId && filePartDao.countOf(entity.id) == 0 }
 
-        val rawIconPath = thumbnailStore.uploadThumbnailFile(entity.id)?.absolutePath
-        val iconFileId = apkIconUploader.uploadIconIfApk(entity, chatId, encrypt)
-        val previewPath = if (encrypt) null else rawIconPath
+        val rawIconPath = previewUploader.prepare(entity, contentChanged)
+        val previewPath = if (encrypt) null else previewUploader.telegramThumbnail(entity.id)
+        val preview = PendingPreview(
+            entity = entity,
+            chatId = chatId,
+            encrypt = encrypt,
+            thumbnailPath = rawIconPath,
+            previousIcon = previousIcon,
+            contentChanged = contentChanged,
+            supersededMessageId = supersededMessageId
+        )
 
         val manifest = RemoteFileManifest(
             fileId = entity.id,
@@ -162,10 +198,9 @@ class TransferExecutor(
             modifiedAt = entity.modifiedAt,
             width = entity.width,
             height = entity.height,
-            durationMs = entity.durationMs,
-            iconFileId = iconFileId
+            durationMs = entity.durationMs
         )
-        val caption = manifestCodec.encode(manifest, encrypt)
+        val caption = manifestCodec.encode(manifest, encrypt, chatId)
 
         fileDao.setBackupState(entity.id, BackupState.UPLOADING)
 
@@ -180,14 +215,15 @@ class TransferExecutor(
                 encrypt = encrypt,
                 contentHash = contentHash,
                 supersededMessageId = supersededMessageId,
-                previewPath = previewPath
+                previewPath = previewPath,
+                preview = preview
             )
         }
 
         var stagingFile: File? = null
         val (uploadPath, uploadName) = if (encrypt) {
             val staging = File(stagingDir(), "${entity.id}.tde")
-            val key = wrappedKeyRepository.getOrCreate(CryptoKeys.CONTENT)
+            val key = driveKeys.forEncryption(chatId)
             sourceFile.inputStream().use { input ->
                 staging.outputStream().buffered().use { output ->
                     streamCrypto.encryptStream(key, input, output)
@@ -250,8 +286,7 @@ class TransferExecutor(
                             remoteFileId = document.remoteFileId,
                             remoteUniqueId = document.uniqueFileId,
                             state = BackupState.BACKED_UP,
-                            encrypted = encrypt,
-                            iconFileId = iconFileId
+                            encrypted = encrypt
                         )
                         fileDao.setRemoteBase(entity.id, FileBase.of(manifest).toText())
                         if (transfer.type == TransferType.BACKUP) {
@@ -275,6 +310,7 @@ class TransferExecutor(
                                     telegramClient.deleteMessages(chatId, listOf(stale))
                                 }
                             }
+                        finishPreview(preview, document.messageId)
                         if (check == UploadCheck.VERIFIED) {
                             releaseLocalCopy(transfer.type, entity, localPath, contentHash)
                         }
@@ -295,6 +331,23 @@ class TransferExecutor(
             TransferOutcome.Failed(e.message, e.retryAfterSeconds)
         } finally {
             stagingFile?.delete()
+        }
+    }
+
+    private suspend fun finishPreview(preview: PendingPreview, messageId: Long?) {
+        val oldMessageId = preview.entity.messageId
+        val sameMessage = oldMessageId != null && oldMessageId == messageId
+        if (sameMessage && !preview.contentChanged && preview.previousIcon != null) return
+        val oldMessageKept = oldMessageId != null && !sameMessage &&
+                preview.supersededMessageId == null
+        withContext(NonCancellable) {
+            previewUploader.attach(
+                fileId = preview.entity.id,
+                chatId = preview.chatId,
+                encrypt = preview.encrypt,
+                thumbnailPath = preview.thumbnailPath,
+                replacedIcon = preview.previousIcon.takeUnless { oldMessageKept }
+            )
         }
     }
 
@@ -326,7 +379,8 @@ class TransferExecutor(
         encrypt: Boolean,
         contentHash: String?,
         supersededMessageId: Long?,
-        previewPath: String?
+        previewPath: String?,
+        preview: PendingPreview
     ): TransferOutcome {
         val ticker = ProgressTicker().apply { start(0, System.currentTimeMillis()) }
         var outcome: TransferOutcome =
@@ -386,8 +440,7 @@ class TransferExecutor(
                                 remoteFileId = first.remoteFileId,
                                 remoteUniqueId = first.remoteUniqueId,
                                 state = BackupState.BACKED_UP,
-                                encrypted = encrypt,
-                                iconFileId = manifest.iconFileId
+                                encrypted = encrypt
                             )
                             fileDao.setRemoteBase(entity.id, FileBase.of(manifest).toText())
                             if (transfer.type == TransferType.BACKUP) {
@@ -398,7 +451,7 @@ class TransferExecutor(
                                         fileId = entity.id,
                                         sizeBytes = manifest.sizeBytes,
                                         modifiedAt = sourceFile.lastModified(),
-                                        contentHash = contentHash,
+                                        contentHash = event.contentHash ?: contentHash,
                                         backedUpAt = System.currentTimeMillis(),
                                         chatId = first.chatId
                                     )
@@ -409,6 +462,7 @@ class TransferExecutor(
                                     telegramClient.deleteMessages(chatId, listOf(stale))
                                 }
                             }
+                            finishPreview(preview, first.messageId)
                             if (check == UploadCheck.VERIFIED) {
                                 releaseLocalCopy(transfer.type, entity, localPath, contentHash)
                             }
@@ -438,6 +492,10 @@ class TransferExecutor(
             ?: return TransferOutcome.Failed(messages.noFileReference)
         val entity = fileDao.byId(fileId)
             ?: return TransferOutcome.Failed(messages.fileRecordMissing)
+
+        if (transfer.localPath == null) {
+            reuseExistingCopy(transfer, entity)?.let { return it }
+        }
 
         if (filePartDao.countOf(entity.id) > 1) return downloadInParts(transfer, entity)
 
@@ -485,7 +543,7 @@ class TransferExecutor(
         transfer: TransferEntity,
         entity: FileEntity
     ): TransferOutcome {
-        val folderPath = folderPathResolver.pathOf(entity.folderId)
+        val folderPath = downloadFolderOf(entity)
         val target = downloadWriter.openPartial(
             fileName = entity.name,
             mimeType = entity.mimeType,
@@ -551,6 +609,27 @@ class TransferExecutor(
         }
     }
 
+    private suspend fun downloadFolderOf(entity: FileEntity): String? =
+        if (settingsRepository.preferences.first().keepFolderStructure) {
+            folderPathResolver.pathOf(entity.folderId)
+        } else {
+            null
+        }
+
+    private suspend fun reuseExistingCopy(
+        transfer: TransferEntity,
+        entity: FileEntity
+    ): TransferOutcome? {
+        val contentHash = entity.contentHash ?: return null
+        val folderPath = downloadFolderOf(entity)
+        val existing = withContext(Dispatchers.IO) {
+            downloadWriter.findCopy(entity.name, folderPath, entity.sizeBytes, contentHash)
+        } ?: return null
+        fileDao.setLocalPath(entity.id, existing)
+        transferDao.setCompleted(transfer.id, System.currentTimeMillis())
+        return TransferOutcome.Completed
+    }
+
     private suspend fun finishParts(
         transfer: TransferEntity,
         entity: FileEntity,
@@ -588,30 +667,58 @@ class TransferExecutor(
         if (!source.exists()) return TransferOutcome.Failed(messages.downloadedMissing)
 
         val key = if (entity.isEncrypted && !alreadyPlain) {
-            wrappedKeyRepository.get(CryptoKeys.CONTENT)
+            driveKeys.get(entity.chatId)
                 ?: return TransferOutcome.Failed(messages.keyMissing)
         } else {
             null
         }
 
-        val folderPath = folderPathResolver.pathOf(entity.folderId)
+        val digest = entity.contentHash?.let { MessageDigest.getInstance("SHA-256") }
+        var writtenBytes = 0L
+        var verificationFailed = false
+
+        val folderPath = downloadFolderOf(entity)
         val savedPath = downloadWriter.write(
             fileName = entity.name,
             mimeType = entity.mimeType,
             folderPath = folderPath
         ) { output ->
-            source.inputStream().buffered().use { input ->
-                if (key != null) {
-                    streamCrypto.decryptStream(key, input, output)
-                } else {
-                    input.copyTo(output)
+            val tracked = object : FilterOutputStream(output) {
+                override fun write(b: Int) {
+                    out.write(b)
+                    digest?.update(b.toByte())
+                    writtenBytes++
+                }
+
+                override fun write(b: ByteArray, off: Int, len: Int) {
+                    out.write(b, off, len)
+                    if (len > 0) {
+                        digest?.update(b, off, len)
+                        writtenBytes += len
+                    }
                 }
             }
+            source.inputStream().buffered().use { input ->
+                if (key != null) {
+                    streamCrypto.decryptStream(key, input, tracked)
+                } else {
+                    input.copyTo(tracked)
+                }
+            }
+            tracked.flush()
+            val sizeMismatch = entity.sizeBytes > 0 && writtenBytes != entity.sizeBytes
+            val hashMismatch = digest != null && !digest.digest()
+                .joinToString("") { "%02x".format(it) }
+                .equals(entity.contentHash, ignoreCase = true)
+            if (sizeMismatch || hashMismatch) {
+                verificationFailed = true
+                error("Downloaded content does not match")
+            }
         } ?: return TransferOutcome.Failed(
-            if (entity.isEncrypted) {
-                messages.decryptionFailed
-            } else {
-                messages.saveFailed
+            when {
+                verificationFailed -> messages.verifyFailed
+                entity.isEncrypted -> messages.decryptionFailed
+                else -> messages.saveFailed
             }
         )
 
@@ -674,7 +781,7 @@ class TransferExecutor(
 
     private suspend fun checkControl(transferId: String) {
         when (transferDao.byId(transferId)?.state) {
-            TransferState.PAUSED -> throw TransferControlException(paused = true)
+            TransferState.PAUSED, TransferState.QUEUED -> throw TransferControlException(paused = true)
             TransferState.CANCELLED -> throw TransferControlException(paused = false)
             else -> Unit
         }
@@ -684,6 +791,7 @@ class TransferExecutor(
         File(storagePaths.cacheDir, "staging").apply { mkdirs() }
 
     companion object {
+        private const val TAG = "TransferExecutor"
         private const val EAGER_HASH_LIMIT = 512L * 1024 * 1024
         private const val SPACE_MARGIN_BYTES = 256L * 1024 * 1024
         private const val STALL_TIMEOUT_MS = 180_000L

@@ -9,6 +9,12 @@ data class StorageChannelEntity(
     @PrimaryKey val chatId: Long,
     val title: String,
     val backupFolders: String = "",
+    val pausedBackupFolders: String = "",
+    val replacingBackupFolders: String = "",
+    val backupPaused: Boolean = false,
+    val ownKey: Boolean = false,
+    val sharedKey: Boolean = false,
+    val encryptUploads: Boolean? = null,
     val photoPath: String? = null,
     /** Set once the starting exclusions were added, so removals stay removed. */
     val defaultsSeeded: Boolean = false,

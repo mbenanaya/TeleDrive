@@ -24,8 +24,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import com.drdisagree.teledrive.core.files.MimeTypes
 import com.drdisagree.teledrive.core.media.ThumbnailModel
+import com.drdisagree.teledrive.core.media.ThumbnailSupport
 import com.drdisagree.teledrive.domain.model.DriveFile
 import com.drdisagree.teledrive.domain.model.FileCategory
 import com.drdisagree.teledrive.presentation.common.Formatters
@@ -38,14 +38,11 @@ fun FileThumbnail(
     contentDescription: String? = file.name
 ) {
     // Text can carry one too: a note holding a link previews as that link.
-    val supportsThumbnail = file.category == FileCategory.IMAGE ||
-            file.category == FileCategory.VIDEO ||
-            MimeTypes.isText(file.mimeType) ||
-            MimeTypes.isApk(file.mimeType, file.name)
+    val supportsThumbnail = ThumbnailSupport.supports(file.name, file.mimeType)
     var failed by remember(file.id) { mutableStateOf(false) }
 
     BoxWithConstraints(
-        modifier = modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh),
+        modifier = modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest),
         contentAlignment = Alignment.Center
     ) {
         val shortestSide = minOf(maxWidth, maxHeight)
@@ -61,12 +58,20 @@ fun FileThumbnail(
                 onError = { failed = true }
             )
         } else {
-            Icon(
-                imageVector = iconFor(file.category),
-                contentDescription = contentDescription,
-                modifier = Modifier.size(28.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            val tint = file.category.chartColor()
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(tint.copy(alpha = ICON_CHIP_ALPHA)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = iconFor(file.name, file.mimeType, file.category),
+                    contentDescription = contentDescription,
+                    modifier = Modifier.size(28.dp),
+                    tint = tint
+                )
+            }
         }
 
         if (file.category == FileCategory.VIDEO) {
@@ -101,4 +106,5 @@ fun FileThumbnail(
 
 private val SCRIM = Color.Black.copy(alpha = 0.45f)
 private const val BADGE_RATIO = 0.34f
+internal const val ICON_CHIP_ALPHA = 0.16f
 private val DURATION_MIN_SIDE = 72.dp

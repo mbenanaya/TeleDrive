@@ -57,6 +57,18 @@
         <item quantity="many">Пропущено %1$d зашифрованных файлов. Восстановите резервную копию ключа для индексации.</item>
         <item quantity="other">Пропущено %1$d зашифрованных файлов. Восстановите резервную копию ключа для индексации.</item>
     </plurals>
+    <plurals name="files_removed_local_copies">
+        <item quantity="one">Удалено локальных копий: %1$d</item>
+        <item quantity="few">Удалено локальных копий: %1$d</item>
+        <item quantity="many">Удалено локальных копий: %1$d</item>
+        <item quantity="other">Удалено локальных копий: %1$d</item>
+    </plurals>
+    <plurals name="files_kept_offline_copies">
+        <item quantity="one">Сохранено файлов, доступных офлайн: %1$d</item>
+        <item quantity="few">Сохранено файлов, доступных офлайн: %1$d</item>
+        <item quantity="many">Сохранено файлов, доступных офлайн: %1$d</item>
+        <item quantity="other">Сохранено файлов, доступных офлайн: %1$d</item>
+    </plurals>
     <plurals name="home_encrypted_message">
         <item quantity="one">%1$d файл на этом диске зашифрован. Восстановите ключ шифрования, чтобы увидеть его.</item>
         <item quantity="few">%1$d файла на этом диске зашифрованы. Восстановите ключ шифрования, чтобы увидеть их.</item>
@@ -90,6 +102,20 @@
         <item quantity="many">%1$d файлов в очереди</item>
         <item quantity="other">%1$d файлов в очереди</item>
     </plurals>
+    <plurals name="home_transfers_in_progress">
+        <item quantity="one">%1$d передача выполняется</item>
+        <item quantity="few">%1$d передачи выполняются</item>
+        <item quantity="many">%1$d передач выполняется</item>
+        <item quantity="other">%1$d передачи выполняются</item>
+    </plurals>
+    <string name="home_transfers_done">Готово %1$s · %2$s из %3$s</string>
+    <string name="home_session_detail">%1$s · %2$s из %3$s</string>
+    <plurals name="home_transfers_failed">
+        <item quantity="one">%1$d передача не удалась</item>
+        <item quantity="few">%1$d передачи не удались</item>
+        <item quantity="many">%1$d передач не удалось</item>
+        <item quantity="other">%1$d передачи не удались</item>
+    </plurals>
     <plurals name="transfers_more_queued">
         <item quantity="one">Ещё %1$d скрыт</item>
         <item quantity="few">Ещё %1$d скрыто</item>
@@ -114,8 +140,10 @@
     <string name="common_backup_queued">В очереди</string>
     <string name="common_backup_uploading">Загрузка</string>
     <string name="common_cancel">Отмена</string>
+    <string name="common_category_apps">Приложения</string>
     <string name="common_category_archives">Архивы</string>
     <string name="common_category_audio">Аудио</string>
+    <string name="common_category_books">Книги</string>
     <string name="common_category_documents">Документы</string>
     <string name="common_category_other">Прочее</string>
     <string name="common_category_photos">Фотографии</string>
@@ -179,6 +207,8 @@
     <string name="session_broken_action">Войти снова</string>
     <string name="session_broken_message">Устройство не может прочитать сохраненную сессию Telegram. Это происходит при переносе данных или смене блокировки экрана. Ваши файлы в безопасности. Войдите заново.</string>
     <string name="session_broken_title">Сессия недоступна</string>
+    <string name="session_revoked_message">Telegram завершил этот сеанс, например через раздел «Устройства» в другом приложении Telegram. Ваши файлы в безопасности в канале. Войдите снова, чтобы открыть их.</string>
+    <string name="session_revoked_title">Выполнен выход из Telegram</string>
 
     <!-- Onboarding flow -->
     <string name="onboarding_action_continue">Продолжить</string>
@@ -287,7 +317,12 @@
     <string name="onboarding_toggle_wifi_only">Только по Wi-Fi</string>
 
     <!-- Home -->
-    <string name="home_active_transfers">Активных передач: %1$d</string>
+    <plurals name="home_active_transfers">
+        <item quantity="one">Активных передач: %1$d</item>
+        <item quantity="few">Активных передач: %1$d</item>
+        <item quantity="many">Активных передач: %1$d</item>
+        <item quantity="other">Активных передач: %1$d</item>
+    </plurals>
     <string name="home_backing_up">Выполняется резервное копирование…</string>
     <string name="home_backup_waiting_charger">Ожидание зарядки</string>
     <string name="home_backup_waiting_wifi">Ожидание Wi-Fi</string>
@@ -315,16 +350,20 @@
     <string name="home_scanning">Сканирование…</string>
     <string name="home_sync_now">Синхронизировать</string>
     <string name="home_section_favorites">Избранное</string>
+    <string name="home_see_all">Показать все</string>
     <string name="home_section_recent">Недавние</string>
     <string name="home_section_storage">Хранилище</string>
-    <string name="home_session_progress">Файлов: %1$d из %2$d</string>
+    <plurals name="home_session_progress">
+        <item quantity="one">%1$d из %2$d файла</item>
+        <item quantity="few">%1$d из %2$d файлов</item>
+        <item quantity="many">%1$d из %2$d файлов</item>
+        <item quantity="other">%1$d из %2$d файла</item>
+    </plurals>
     <string name="home_status_connected">Подключено</string>
     <string name="home_status_connecting">Подключение…</string>
     <string name="home_status_offline">Офлайн</string>
     <string name="home_status_rebuilding">Переиндексация…</string>
     <string name="home_status_syncing">Синхронизация…</string>
-    <string name="home_storage_percent">%1$d%</string>
-    <string name="home_storage_percent_min">&lt;1%</string>
     <string name="home_switched_drive">Переключено на %1$s</string>
     <string name="home_transfer_history">История передач</string>
     <string name="home_transfer_history_subtitle">Загрузки и скачивания</string>
@@ -342,6 +381,8 @@
     <string name="files_archive">В архив</string>
     <string name="files_back_import_appear">Файлы после импорта или бэкапа появятся здесь.</string>
     <string name="files_copy">Копировать в…</string>
+    <string name="files_change_icon">Изменить значок</string>
+    <string name="files_default_icon">По умолчанию</string>
     <string name="files_copy_here">Копировать сюда</string>
     <string name="files_copy_to">Копировать в</string>
     <string name="files_delete_local">Удалить локально</string>
@@ -363,9 +404,7 @@
     <string name="files_files_exist_message">При замене существующие файлы переместятся в корзину. Если оставить оба, новые файлы загрузятся с номером в названии.</string>
     <string name="files_file_replace">Заменить</string>
     <string name="files_file_keep_both">Оставить оба</string>
-    <string name="upload_damaged_title">Загрузка повреждена</string>
-    <string name="upload_damaged_message_one">«%1$s» загрузился с ошибкой, поэтому повреждённая копия удалена. Файл на этом устройстве сохранён. Повторите загрузку в разделе «Передачи».</string>
-    <string name="upload_damaged_message_many">Эти файлы загрузились с ошибкой, поэтому повреждённые копии удалены. Файлы на этом устройстве сохранены. Повторите загрузку в разделе «Передачи».</string>
+    <string name="files_file_skip">Пропустить</string>
     <string name="files_import_preparing">Подготовка файлов к загрузке…</string>
     <string name="files_import_restored">Восстановлено %1$d из корзины</string>
     <string name="files_import_uploading">Загрузка %1$d</string>
@@ -401,13 +440,16 @@
     <string name="files_copied_all">Скопировано %1$d</string>
     <string name="files_copied_partial">Скопировано %1$d из %2$d</string>
     <string name="files_cut_count">Вырезано: %1$d. Откройте папку и нажмите Ctrl+V, чтобы переместить их туда</string>
+    <string name="files_cut">Вырезать</string>
+    <string name="files_paste">Вставить</string>
     <string name="files_moving_to_trash">Перемещение %1$d в корзину…</string>
     <string name="files_queued_for_download">В очереди на скачивание: %1$d</string>
     <string name="files_queued_for_upload">В очереди на загрузку: %1$d</string>
     <string name="files_queued_partial">В очереди: %1$d, ошибок: %2$d</string>
-    <string name="files_removed_local_copies">Удалено локальных копий: %1$d</string>
-    <string name="files_kept_offline_copies">Сохранено файлов, доступных офлайн: %1$d</string>
     <string name="files_sync_result">Новых: %1$d, обновлено: %2$d</string>
+    <string name="upload_damaged_title">Загрузка повреждена</string>
+    <string name="upload_damaged_message_one">«%1$s» загрузился с ошибкой, поэтому повреждённая копия удалена. Файл на этом устройстве сохранён. Повторите загрузку в разделе «Передачи».</string>
+    <string name="upload_damaged_message_many">Эти файлы загрузились с ошибкой, поэтому повреждённые копии удалены. Файлы на этом устройстве сохранены. Повторите загрузку в разделе «Передачи».</string>
 
     <!-- File and folder info -->
     <string name="info_added">Добавлен</string>
@@ -428,6 +470,7 @@
     <string name="info_modified">Изменен</string>
     <string name="info_no">Нет</string>
     <string name="info_path">Путь</string>
+    <string name="info_folder">Папка</string>
     <string name="info_resolution">Разрешение</string>
     <string name="info_sha256">SHA-256</string>
     <string name="info_size">Размер</string>
@@ -496,20 +539,38 @@
     <string name="preview_open_link">Открыть ссылку</string>
     <string name="preview_page_number">Страница %1$d</string>
     <string name="preview_pdf_open_failed">Не удалось открыть PDF</string>
+    <string name="preview_pdf_copy">Копировать</string>
+    <string name="preview_pdf_search">Поиск в документе</string>
+    <string name="preview_pdf_no_matches">Нет совпадений</string>
+    <string name="preview_pdf_match_count">%1$d из %2$d</string>
+    <string name="preview_pdf_previous_match">Предыдущее совпадение</string>
+    <string name="preview_pdf_next_match">Следующее совпадение</string>
+    <string name="preview_pdf_close_search">Закрыть поиск</string>
     <string name="preview_playback_speed">Скорость воспроизведения</string>
     <string name="preview_preparing">Подготовка %1$s</string>
     <string name="preview_previous">Предыдущий файл</string>
     <string name="preview_progress_bytes">%1$s из %2$s</string>
     <string name="preview_read_failed">Не удалось прочитать файл</string>
+    <string name="preview_document_failed">Не удалось прочитать документ</string>
+    <string name="preview_document_empty">В этом документе нечего показать</string>
+    <string name="preview_document_truncated">Показана только первая часть документа</string>
+    <string name="preview_slide">Слайд %1$d</string>
     <string name="preview_remove_favorites">Убрать из избранного</string>
     <string name="preview_removed_favorites">Убрано из избранного</string>
     <string name="preview_requires_download">Этот файл весит %1$s и еще не скачан на устройство.</string>
     <string name="preview_share_chooser_title">Поделиться</string>
     <string name="preview_share_copy">Поделиться копией</string>
+    <string name="preview_open_with">Открыть с помощью</string>
+    <string name="preview_copy_image">Копировать изображение</string>
+    <string name="preview_image_copied">Изображение скопировано</string>
+    <string name="preview_copy_image_failed">Не удалось скопировать изображение</string>
     <string name="preview_truncated_download_view">\nПредпросмотр сокращен. Скачайте файл полностью для просмотра.</string>
     <string name="preview_unarchive">Разархивировать</string>
     <string name="preview_unarchived">Извлечено из архива</string>
     <string name="preview_unhidden">Отображено</string>
+    <string name="preview_play_in_another_app">Воспроизвести в другом приложении</string>
+    <string name="preview_no_player_app">На этом устройстве нет приложения для воспроизведения</string>
+    <string name="preview_stream_failed">Не удалось запустить трансляцию</string>
 
     <!-- Player -->
     <string name="player_audio_track">Аудиодорожка</string>
@@ -586,6 +647,9 @@
     <string name="transfer_stage_joining">Объединение частей</string>
     <string name="transfer_stage_sealing">Шифрование части</string>
     <string name="transfer_stage_verifying">Проверка файла</string>
+    <string name="transfer_eta_seconds">%1$d с</string>
+    <string name="transfer_eta_minutes">%1$d мин %2$d с</string>
+    <string name="transfer_eta_hours">%1$d ч %2$d мин</string>
     <string name="transfer_type_backup">Бэкап</string>
     <string name="transfer_type_download">Скачивание</string>
     <string name="transfer_type_restore">Восстановление</string>
@@ -631,34 +695,42 @@
     <string name="channels_rename_drive">Переименовать диск</string>
     <string name="channels_renames_channel_telegram_well">Переименовывает канал также и в самом Telegram.</string>
     <string name="channels_renaming">Переименование</string>
+    <string name="channels_change_picture">Изменить изображение</string>
+    <string name="channels_pause_backup">Приостановить резервное копирование</string>
+    <string name="channels_resume_backup">Возобновить резервное копирование</string>
+    <string name="channels_backup_paused">Резервное копирование приостановлено</string>
+    <string name="channels_choose_from_device">Выбрать на устройстве</string>
+    <string name="channels_remove_picture">Удалить изображение</string>
+    <string name="channels_updating_picture">Обновление изображения…</string>
 
     <!-- Settings home -->
     <string name="settings">Настройки</string>
     <string name="settings_section_about_subtitle">Версия, ссылки и обновления</string>
     <string name="settings_section_about_title">О приложении</string>
-    <string name="settings_section_account_subtitle">Сессия Telegram, синхронизация, выход</string>
+    <string name="settings_section_account_subtitle">Диски, индекс, выход</string>
     <string name="settings_section_account_title">Аккаунт</string>
-    <string name="settings_section_advanced_subtitle">Передачи, повторы, прокси, логгирование</string>
+    <string name="settings_section_advanced_subtitle">Прокси, передачи, отладка</string>
     <string name="settings_section_advanced_title">Дополнительно</string>
     <string name="settings_section_appearance_subtitle">Тема, язык, сетка, интерфейс</string>
     <string name="settings_section_appearance_title">Внешний вид</string>
-    <string name="settings_section_backup_subtitle">Папки, расписание, сеть</string>
+    <string name="settings_section_backup_subtitle">Папки, расписание, правила</string>
     <string name="settings_section_backup_title">Резервное копирование</string>
-    <string name="settings_section_notifications_subtitle">Оповещения о прогрессе и ошибках</string>
+    <string name="settings_section_notifications_subtitle">Итоги копирования и ошибки</string>
     <string name="settings_section_notifications_title">Уведомления</string>
-    <string name="settings_section_permissions_subtitle">Доступ к медиафайлам, уведомления</string>
+    <string name="settings_section_permissions_subtitle">Хранилище, уведомления, батарея</string>
     <string name="settings_section_permissions_title">Разрешения</string>
-    <string name="settings_section_playback_subtitle">Стриминг, фоновый звук</string>
+    <string name="settings_section_playback_subtitle">Потоковое воспроизведение, продолжение</string>
     <string name="settings_section_playback_title">Воспроизведение</string>
-    <string name="settings_section_security_subtitle">Блокировка приложения, шифрование</string>
+    <string name="settings_section_security_subtitle">Конфиденциальность, шифрование</string>
     <string name="settings_section_security_title">Безопасность</string>
-    <string name="settings_section_storage_subtitle">Кэш, автоочистка корзины</string>
+    <string name="settings_section_storage_subtitle">Загрузки, кэш, корзина</string>
     <string name="settings_section_storage_title">Хранилище</string>
 
     <!-- Settings: account -->
     <string name="settings_files_stay_telegram_channel">Ваши файлы останутся в канале Telegram. Это устройство сбросит локальный индекс, превью и кэши, и пересоздаст их при повторном входе.</string>
     <string name="settings_log">Выйти</string>
     <string name="settings_log_telegram">Выйти из Telegram?</string>
+    <string name="settings_logging_out">Выход…</string>
     <string name="settings_reading_channel">Чтение вашего канала хранения</string>
     <string name="settings_rebuild_index_telegram">Переиндексировать диск из Telegram</string>
     <string name="settings_removes_session_stored_api">Удаляет сессию и сохраненные ключи API</string>
@@ -668,6 +740,7 @@
     <string name="settings_state_connecting">Подключение</string>
     <string name="settings_state_syncing">Синхронизация</string>
     <string name="settings_state_waiting_network">Ожидание сети</string>
+    <string name="settings_account_premium">Premium (загрузки до 4 ГБ)</string>
     <string name="settings_switch_drives_create_another">Переключить диски, создать другой или удалить</string>
     <string name="settings_telegram_account">Аккаунт Telegram</string>
 
@@ -676,7 +749,20 @@
     <string name="settings_add_another_folder">Добавить еще папку</string>
     <string name="settings_automatic_backup">Автоматический бэкап</string>
     <string name="settings_back_new_media_instantly">Мгновенный бэкап новых медиафайлов</string>
+    <string name="settings_back_new_files_instantly">Сразу сохранять новые файлы</string>
     <string name="settings_backup_folders_title">Папки для копирования</string>
+    <string name="settings_group_display">Отображение</string>
+    <string name="settings_group_layout">Макет</string>
+    <string name="settings_group_content">Контент</string>
+    <string name="settings_group_files">Файлы</string>
+    <string name="settings_group_space">Место</string>
+    <string name="settings_group_privacy">Конфиденциальность</string>
+    <string name="settings_group_encryption">Шифрование</string>
+    <string name="settings_group_schedule">Расписание</string>
+    <string name="settings_group_rules">Правила</string>
+    <string name="settings_group_network">Сеть</string>
+    <string name="settings_group_transfers">Передачи</string>
+    <string name="settings_group_debugging">Отладка</string>
     <string name="settings_backup_interval">Интервал бэкапа</string>
     <string name="settings_folder_unreadable">Эта папка недоступна для прямого чтения</string>
     <string name="settings_no_folders_selected">Папки не выбраны, автобэкап ничего не делает. Ручные загрузки из Файлов работают как обычно.</string>
@@ -684,8 +770,11 @@
     <string name="settings_remove_backup_folder">Удалить папку из бэкапа?</string>
     <string name="settings_skip_files_larger_than">Пропускать файлы крупнее</string>
     <string name="settings_uploads_photos_videos_soon">Загружает фото и видео сразу при их появлении</string>
+    <string name="settings_uploads_new_files_soon">Загружает новые и изменённые файлы сразу после появления</string>
     <string name="settings_wi_fi_only">Бэкап только по Wi-Fi</string>
     <string name="settings_wi_fi_only_summary">Автоматический бэкап ждет подключения к безлимитной сети</string>
+    <string name="settings_start_with_computer">Запускать вместе с компьютером</string>
+    <string name="settings_start_with_computer_summary">Открывается в трее, чтобы резервное копирование продолжалось</string>
 
     <!-- Settings: storage -->
     <string name="settings_auto_clear_trash">Автоочистка корзины</string>
@@ -701,9 +790,14 @@
     <string name="settings_free_up_none">Нет загруженных файлов, занимающих локальную память</string>
     <string name="settings_clear_thumbnails_action">Очистить миниатюры</string>
     <string name="settings_clear_thumbnails_title">Очистить миниатюры?</string>
+    <string name="settings_free_up_space_started">Место освобождается в фоновом режиме</string>
     <string name="settings_free_up_space_title">Освободить %1$s?</string>
+    <string name="settings_keep_folder_structure">Сохранять структуру папок</string>
+    <string name="settings_keep_folder_structure_summary">Воссоздаёт папки TeleDrive при скачивании. Если выключено, файлы сохраняются прямо в папку TeleDrive.</string>
     <string name="settings_delete_after_upload">Удалять локальную копию после бэкапа</string>
     <string name="settings_delete_after_upload_summary">Удаляет файл с этого устройства, когда он сохранён в канале и его хеш совпадает. Файлы, доступные офлайн, не удаляются.</string>
+    <string name="settings_delete_after_upload_confirm">Удалять локальные копии после резервного копирования?</string>
+    <string name="settings_delete_after_upload_turn_on">Включить</string>
     <string name="settings_gallery_previews_regenerated_browse">Превью в галерее будут пересозданы по мере просмотра. Ваши файлы не затронуты.</string>
     <string name="settings_local_copies_files_already">Локальные копии файлов, уже загруженных в Telegram, будут удалены с устройства. Они остаются в вашем канале Telegram и могут быть скачаны снова.</string>
 
@@ -714,23 +808,27 @@
     <string name="settings_block_screenshots">Запрет скриншотов</string>
     <string name="settings_block_screenshots_app_lock">Всегда включено, пока включена Блокировка приложения</string>
     <string name="settings_change_passphrase">Сменить кодовую фразу</string>
+    <string name="settings_change_passphrase_action">Изменить</string>
     <string name="settings_confirm_removing_lock">Подтвердите личность перед снятием блокировки</string>
     <string name="settings_encrypt_thumbnails">Шифровать миниатюры</string>
     <string name="settings_encrypt_uploads">Шифровать загружаемое</string>
     <string name="settings_encryption_stays_off">Шифрование отключено до установки кодовой фразы</string>
     <string name="settings_enter_passphrase_used_backing">Введите кодовую фразу, использованную при бэкапе ключа.</string>
     <string name="settings_files_sealed_leaving_device">Файлы шифруются перед отправкой с устройства. Требуется кодовая фраза.</string>
-    <string name="settings_forgot_show_hint">Забыли? Показать подсказку</string>
     <string name="settings_hides_app_screenshots_screen">Скрывает приложение на скриншотах, при записи экрана и в списке недавних</string>
     <string name="settings_hint_optional">Подсказка (необязательно)</string>
     <string name="settings_key_backup_stored">Копия ключа сохранена в вашем канале Telegram</string>
     <string name="settings_no_key_backup_found">Копия ключа не найдена в вашем канале хранилища.</string>
+    <string name="settings_key_hint">Подсказка: %1$s</string>
+    <string name="settings_key_no_hint">С этой копией не сохранена подсказка.</string>
     <string name="settings_no_recovery_passphrase">Нет кодовой фразы восстановления</string>
     <string name="settings_passphrase">Кодовая фраза</string>
     <string name="settings_passphrase_min_length">Не менее %1$d символов</string>
     <string name="settings_passphrases_do_not_match">Кодовые фразы не совпадают</string>
     <string name="settings_protects_cached_previews_device">Защищает кэшированные превью ключом устройства. Фраза не требуется. Галерея грузится медленнее.</string>
-    <string name="settings_reading_hint">Чтение подсказки…</string>
+    <string name="settings_looking_for_key_backup">Поиск резервной копии ключа этого диска…</string>
+    <string name="settings_key_backup_check_failed">Не удалось проверить резервную копию ключа. Нажмите, чтобы повторить.</string>
+    <string name="settings_key_on_device">Ключ этого диска уже есть на этом устройстве</string>
     <string name="settings_repeat_passphrase">Повторите кодовую фразу</string>
     <string name="settings_require_fingerprint_screen_lock">Требовать отпечаток или блокировку экрана</string>
     <string name="settings_required_before_encrypt">Требуется перед включением шифрования загрузок</string>
@@ -748,7 +846,11 @@
     <!-- Settings: appearance -->
     <string name="settings_archived_shortcut">Ярлык архива</string>
     <string name="settings_compact_layout">Компактный вид</string>
-    <string name="settings_dynamic_color">Динамические цвета</string>
+    <string name="settings_tighter_list_rows_without">Компактные строки без размера и даты</string>
+    <string name="settings_liquid_glass">Жидкое стекло</string>
+    <string name="settings_liquid_glass_summary">Эффект стекла на панели навигации и верхних панелях.</string>
+    <string name="settings_liquid_glass_battery_saver">Отключать при энергосбережении</string>
+    <string name="settings_liquid_glass_battery_saver_summary">Панели становятся сплошными, пока включено энергосбережение.</string>
     <string name="settings_gallery_grid_columns">Колонок в сетке галереи</string>
     <string name="settings_gallery_grid_view">Вид сеткой в галерее</string>
     <string name="settings_grid_columns">Колонок в сетке файлов</string>
@@ -760,22 +862,23 @@
     <string name="settings_shows_hidden_collection_home">Отображает коллекцию «Скрытое» на главном экране</string>
     <string name="settings_theme">Тема оформления</string>
     <string name="settings_language">Язык приложения</string>
-    <string name="language_system">Системный (по умолчанию)</string>
-    <string name="language_english">English</string>
-    <string name="language_russian">Русский</string>
-    <string name="language_portuguese_br">Português (Brasil)</string>
-    <string name="language_chinese">简体中文</string>
-    <string name="language_spanish">Español</string>
-    <string name="language_indonesian">Bahasa Indonesia</string>
-    <string name="language_italian">Italiano</string>
-    <string name="settings_tighter_list_rows_without">Компактные строки без размера и даты</string>
-    <string name="settings_use_wallpaper_colors_available">Использовать цвета обоев при наличии</string>
+    <string name="settings_app_icon">Значок приложения</string>
+    <string name="settings_group_colors">Цвета</string>
+    <string name="settings_color_style">Стиль цвета</string>
+    <string name="settings_color_style_system">Следует системным цветам</string>
+    <string name="settings_pure_black">Чисто чёрный</string>
+    <string name="settings_pure_black_summary">Чёрный фон в тёмной теме.</string>
+    <string name="settings_app_icon_note_android">Некоторые лаунчеры удаляют ярлык с главного экрана при смене значка.</string>
+    <string name="settings_app_icon_note_desktop">Меняет значок окна и панели задач, пока TeleDrive запущен.</string>
+    <string name="settings_export_icon">Экспортировать значок</string>
     <string name="theme_dark">Тёмная</string>
     <string name="theme_light">Светлая</string>
     <string name="theme_system">Системная</string>
 
     <!-- Settings: playback -->
     <string name="settings_background_playback">Фоновое воспроизведение</string>
+    <string name="settings_resume_playback">Продолжать воспроизведение</string>
+    <string name="settings_resume_playback_summary">Продолжать видео и аудио с места остановки</string>
     <string name="settings_play_videos_load_instead">Воспроизводить видео во время загрузки вместо предварительного скачивания</string>
     <string name="settings_stream_downloading">Стриминг при загрузке</string>
 
@@ -785,6 +888,12 @@
 
     <!-- Settings: advanced -->
     <string name="settings_debug_logging">Журнал отладки</string>
+    <string name="settings_share_debug_log">Поделиться журналом</string>
+    <string name="settings_share_debug_log_subtitle">Отправьте журнал отладки, чтобы приложить его к отчёту об ошибке</string>
+    <string name="settings_show_debug_log">Показать файл журнала</string>
+    <string name="settings_show_debug_log_subtitle">Открыть журнал отладки, чтобы приложить к отчёту об ошибке</string>
+    <string name="settings_debug_log_reveal_failed">Не удалось открыть папку журнала</string>
+    <string name="settings_debug_log_empty">Пока ничего не записано. Повторите проблему, затем поделитесь журналом.</string>
     <string name="settings_link_previews">Предпросмотр ссылок</string>
     <string name="settings_link_previews_subtitle">Telegram загружает заголовок и картинку для сохраненных ссылок</string>
     <string name="settings_parallel_transfers">Параллельные передачи</string>
@@ -792,7 +901,7 @@
     <string name="settings_proxy_subtitle">Обход блокировок Telegram</string>
     <string name="settings_retry_attempts">Количество повторов</string>
     <string name="settings_transfers_wi_fi_only">Передача только по Wi-Fi</string>
-    <string name="settings_transfers_wi_fi_only_summary">Применяется к вручную запущенным загрузкам и скачиваниям</string>
+    <string name="settings_transfers_wi_fi_only_summary">Применяется ко всем загрузкам, скачиваниям и резервным копиям</string>
 
     <!-- Exclusions -->
     <string name="exclusions_change_file">Изменить файл</string>
@@ -800,7 +909,7 @@
     <string name="exclusions_choose_file">Выбрать файл</string>
     <string name="exclusions_choose_folder">Выбрать папку</string>
     <string name="exclusions_dot_names">Имена, начинающиеся с точки</string>
-    <string name="exclusions_size_in_bytes">Размер в байтах</string>
+    <string name="exclusions_size_in_mb">Размер в МБ</string>
     <string name="exclusions_type_extension">Расширение</string>
     <string name="exclusions_type_file">Файл</string>
     <string name="exclusions_type_folder">Папка</string>
@@ -810,6 +919,7 @@
     <string name="exclusions_type_pattern">Шаблон</string>
     <string name="settings_add_exclusion">Добавить исключение</string>
     <string name="settings_choose_folder_device">Выберите любую папку на устройстве</string>
+    <string name="settings_drive_own_key">У этого диска свой ключ</string>
     <string name="settings_excluded_files_folders_skipped">Исключенные файлы и папки пропускаются при автобэкапе.</string>
     <string name="settings_exclusion_remove_message">«%1$s» снова будет включаться в бэкапы.</string>
     <string name="settings_exclusions">Исключения</string>
@@ -865,7 +975,13 @@
     <string name="backup_folder_movies">Фильмы и видео</string>
     <string name="backup_folder_pictures">Изображения</string>
     <string name="backup_folder_remove_message">%1$s больше не будет копироваться. Загруженные ранее файлы останутся в Telegram.</string>
-    <string name="backup_folder_subtitle">%1$s \u00b7 Нажмите для удаления</string>
+    <string name="backup_folder_subtitle">%1$s \u00b7 %2$s</string>
+    <string name="backup_folder_when_changed">Когда файл меняется</string>
+    <string name="backup_folder_keep_versions">Хранить все версии</string>
+    <string name="backup_folder_keep_versions_summary">Изменённые файлы загружаются как новые копии</string>
+    <string name="backup_folder_replace">Заменять старую копию</string>
+    <string name="backup_folder_replace_summary">Предыдущая версия перемещается в корзину</string>
+    <string name="settings_remove_backup_folder_action">Удалить папку</string>
     <string name="backup_interval_with_sweep">%1$s \u00b7 с догонкой</string>
     <string name="backup_paused">Бэкап приостановлен</string>
 
@@ -905,6 +1021,7 @@
     <string name="about_donate">Угостить разработчика кофе</string>
     <string name="about_donate_summary">Поддержать разработку приложения</string>
     <string name="about_no_update">У вас установлена последняя версия</string>
+    <string name="about_update_check_failed">Не удалось проверить обновления</string>
     <string name="about_section_project">Проект</string>
     <string name="about_section_updates">Обновления</string>
     <string name="about_source_code">Исходный код</string>
@@ -928,6 +1045,9 @@
     <string name="message_key_restored">Ключ шифрования восстановлен, переиндексация</string>
     <string name="message_moved_count">Перемещено %1$d</string>
     <string name="message_moved_to_trash">Перемещено в корзину</string>
+    <string name="message_folder_deleted">Эта папка удалена</string>
+    <string name="message_folder_merged">Эта папка объединена с другой папкой с таким же именем</string>
+    <string name="message_file_deleted">Этот файл удалён</string>
     <string name="message_moved_to_trash_count">Перемещено в корзину: %1$d</string>
     <string name="message_nothing_to_download">Нечего скачивать</string>
     <string name="message_rebuild_done">Индексация: добавлено %1$d, обновлено %2$d, удалено %3$d</string>
@@ -965,6 +1085,7 @@
     <string name="error_timed_out">Время ожидания истекло</string>
     <string name="error_transfer_incomplete">Передача не завершилась</string>
     <string name="error_unknown">Что-то пошло не так</string>
+    <string name="error_image_unreadable">Не удалось прочитать изображение</string>
 
     <!-- Settings choice labels -->
     <string-array name="backup_interval_labels">
@@ -1014,5 +1135,55 @@
         <item>Español</item>
         <item>Bahasa Indonesia</item>
         <item>Italiano</item>
+        <item>Türkçe</item>
+        <item>Deutsch</item>
+        <item>Français</item>
+        <item>Українська</item>
+        <item>Polski</item>
+        <item>日本語</item>
+        <item>한국어</item>
+        <item>Tiếng Việt</item>
+        <item>हिन्दी</item>
+        <item>العربية</item>
+        <item>فارسی</item>
+    </string-array>
+    <string-array name="launcher_icon_labels">
+        <item>Классический</item>
+        <item>Светлый</item>
+        <item>Полночь</item>
+        <item>Матовое стекло</item>
+        <item>Глина</item>
+        <item>Неон</item>
+        <item>Чертёж</item>
+        <item>Бумага</item>
+        <item>Пиксели</item>
+        <item>Закат</item>
+        <item>Сияние</item>
+        <item>Золото</item>
+        <item>Monet</item>
+    </string-array>
+    <string-array name="theme_color_labels">
+        <item>Системный</item>
+        <item>Синий</item>
+        <item>Бирюзовый</item>
+        <item>Зелёный</item>
+        <item>Жёлтый</item>
+        <item>Оранжевый</item>
+        <item>Красный</item>
+        <item>Розовый</item>
+        <item>Фиолетовый</item>
+        <item>Индиго</item>
+        <item>Коричневый</item>
+    </string-array>
+    <string-array name="theme_style_labels">
+        <item>Тональный</item>
+        <item>Яркий</item>
+        <item>Выразительный</item>
+        <item>Нейтральный</item>
+        <item>Монохромный</item>
+        <item>Точный</item>
+        <item>Контентный</item>
+        <item>Радужный</item>
+        <item>Фруктовый</item>
     </string-array>
 </resources>

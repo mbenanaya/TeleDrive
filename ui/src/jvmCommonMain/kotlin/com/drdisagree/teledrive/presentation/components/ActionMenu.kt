@@ -1,9 +1,9 @@
 package com.drdisagree.teledrive.presentation.components
 
+import com.drdisagree.teledrive.presentation.components.glass.GlassDropdownMenu
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -42,64 +42,66 @@ fun ActionMenu(
 
     val parent = stack.lastOrNull()
 
-    DropdownMenu(
+    GlassDropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
         offset = EDGE_INSET,
         modifier = modifier
     ) {
-        if (parent != null) {
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        text = parent.label,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = null,
-                        modifier = Modifier.size(ICON_SIZE)
-                    )
-                },
-                onClick = { stack.removeAt(stack.lastIndex) }
-            )
-            HorizontalDivider()
-        }
-        (parent?.children ?: actions).forEach { action ->
-            DropdownMenuItem(
-                text = { Text(action.label) },
-                leadingIcon = action.icon?.let { icon ->
-                    {
+        FocusRingHost {
+            if (parent != null) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = parent.label,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    leadingIcon = {
                         Icon(
-                            imageVector = icon,
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = null,
                             modifier = Modifier.size(ICON_SIZE)
                         )
-                    }
-                },
-                trailingIcon = if (action.children.isEmpty()) {
-                    null
-                } else {
-                    {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = null,
-                            modifier = Modifier.size(CHEVRON_SIZE)
-                        )
-                    }
-                },
-                onClick = {
-                    if (action.children.isEmpty()) {
-                        action.onClick()
-                        onDismissRequest()
+                    },
+                    onClick = { stack.removeAt(stack.lastIndex) }
+                )
+                HorizontalDivider()
+            }
+            (parent?.children ?: actions).forEach { action ->
+                DropdownMenuItem(
+                    text = { Text(action.label) },
+                    leadingIcon = action.icon?.let { icon ->
+                        {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                modifier = Modifier.size(ICON_SIZE)
+                            )
+                        }
+                    },
+                    trailingIcon = if (action.children.isEmpty()) {
+                        null
                     } else {
-                        stack.add(action)
+                        {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                modifier = Modifier.size(CHEVRON_SIZE)
+                            )
+                        }
+                    },
+                    onClick = {
+                        if (action.children.isEmpty()) {
+                            action.onClick()
+                            onDismissRequest()
+                        } else {
+                            stack.add(action)
+                        }
                     }
-                }
-            )
+                )
+            }
         }
     }
 }

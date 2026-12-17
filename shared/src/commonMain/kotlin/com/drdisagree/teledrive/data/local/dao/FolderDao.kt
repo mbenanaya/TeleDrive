@@ -23,7 +23,10 @@ interface FolderDao {
     @Query("UPDATE folders SET pendingPublish = 0")
     suspend fun clearPendingPublish()
 
-    @Query("SELECT COUNT(*) FROM folders WHERE pendingPublish = 1")
+    @Query(
+        """SELECT (SELECT COUNT(*) FROM folders WHERE pendingPublish = 1) +
+                  (SELECT COUNT(*) FROM folder_tombstones WHERE pendingPublish = 1)"""
+    )
     suspend fun pendingPublishCount(): Int
 
     @Query("UPDATE folders SET parentId = :to, changedAt = :changedAt WHERE parentId = :from")
@@ -35,14 +38,43 @@ interface FolderDao {
     )
     suspend fun retargetTrashedChildren(from: String, to: String, changedAt: Long)
 
-    @Query("SELECT COUNT(*) FROM folders WHERE pendingPublish = 1")
-    fun observePendingPublishCount(): Flow<Int>
+    @Query(
+        """SELECT (SELECT COUNT(*) FROM folders WHERE pendingPublish = 1 AND chatId IS :chatId) +
+                  (SELECT COUNT(*) FROM folder_tombstones WHERE pendingPublish = 1 AND chatId IS :chatId)"""
+    )
+    fun observePendingPublishCount(chatId: Long?): Flow<Int>
 
     @Query("SELECT * FROM folders WHERE id = :id")
     suspend fun byId(id: String): FolderEntity?
 
+    @Query(
+        """SELECT folders.*,
+                  (SELECT COUNT(*) FROM files
+                    WHERE files.folderId = folders.id AND files.trashedAt IS NULL
+                      AND files.isHidden = 0 AND files.isArchived = 0) AS fileCount,
+                  (SELECT COUNT(*) FROM folders AS child
+                    WHERE child.parentId = folders.id AND child.trashedAt IS NULL
+                      AND child.isHidden = 0 AND child.isArchived = 0) AS folderCount
+             FROM folders
+            WHERE id = :id"""
+    )
+    suspend fun byIdWithCount(id: String): FolderWithCount?
+
     @Query("SELECT * FROM folders WHERE id = :id")
     fun observeById(id: String): Flow<FolderEntity?>
+
+    @Query(
+        """WITH RECURSIVE up(id, depth) AS (
+               SELECT id, 0 FROM folders WHERE id = :id
+               UNION ALL
+               SELECT folders.parentId, up.depth + 1 FROM folders
+               JOIN up ON folders.id = up.id
+               WHERE folders.parentId IS NOT NULL AND up.depth < 64
+           )
+           SELECT folders.* FROM folders JOIN up ON folders.id = up.id
+           ORDER BY up.depth DESC"""
+    )
+    fun observePath(id: String): Flow<List<FolderEntity>>
 
     @Query(
         """SELECT folders.*,
@@ -70,7 +102,13 @@ interface FolderDao {
     ): Flow<List<FolderWithCount>>
 
     @Query(
-        """SELECT folders.*,
+        """WITH RECURSIVE $HIDDEN_TREE, $ARCHIVED_TREE,
+           scope_folders(id) AS (
+               SELECT id FROM folders WHERE parentId = :underId
+               UNION
+               SELECT folders.id FROM folders JOIN scope_folders ON folders.parentId = scope_folders.id
+           )
+           SELECT folders.*,
                   (SELECT COUNT(*) FROM files
                     WHERE files.folderId = folders.id AND files.trashedAt IS NULL
                       AND files.chatId IS :chatId
@@ -84,8 +122,9 @@ interface FolderDao {
              FROM folders
             WHERE chatId IS :chatId AND trashedAt IS NULL
               AND name LIKE :pattern ESCAPE '\'
-              AND (:showHidden = 1 OR isHidden = 0)
-              AND (:showArchived = 1 OR isArchived = 0)
+              AND (:underId IS NULL OR id IN (SELECT id FROM scope_folders))
+              AND (:showHidden = 1 OR id NOT IN (SELECT id FROM hidden_folders))
+              AND (:showArchived = 1 OR id NOT IN (SELECT id FROM archived_folders))
             ORDER BY name COLLATE NOCASE ASC
             LIMIT :limit"""
     )
@@ -94,7 +133,8 @@ interface FolderDao {
         chatId: Long?,
         showHidden: Boolean,
         showArchived: Boolean,
-        limit: Int
+        limit: Int,
+        underId: String? = null
     ): Flow<List<FolderWithCount>>
 
     @Query("UPDATE folders SET chatId = :chatId WHERE chatId IS NULL")
@@ -112,7 +152,7 @@ interface FolderDao {
                UNION
                SELECT folders.id FROM folders
                JOIN covering_folders ON folders.parentId = covering_folders.id
-           )
+           ), $HIDDEN_TREE, $ARCHIVED_TREE
            SELECT folders.*,
                   (SELECT COUNT(*) FROM files
                     WHERE files.folderId = folders.id AND files.trashedAt IS NULL
@@ -122,6 +162,8 @@ interface FolderDao {
              FROM folders
             WHERE trashedAt IS NULL AND isFavorite = 1 AND chatId IS :chatId
               AND (parentId IS NULL OR parentId NOT IN (SELECT id FROM covering_folders))
+              AND id NOT IN (SELECT id FROM hidden_folders)
+              AND id NOT IN (SELECT id FROM archived_folders)
             ORDER BY name COLLATE NOCASE ASC"""
     )
     fun observeFavorites(chatId: Long?): Flow<List<FolderWithCount>>
@@ -132,7 +174,7 @@ interface FolderDao {
                UNION
                SELECT folders.id FROM folders
                JOIN covering_folders ON folders.parentId = covering_folders.id
-           )
+           ), $HIDDEN_TREE, $ARCHIVED_TREE
            SELECT folders.*,
                   (SELECT COUNT(*) FROM files
                     WHERE files.folderId = folders.id AND files.trashedAt IS NULL
@@ -142,6 +184,8 @@ interface FolderDao {
              FROM folders
             WHERE trashedAt IS NULL AND isAvailableOffline = 1 AND chatId IS :chatId
               AND (parentId IS NULL OR parentId NOT IN (SELECT id FROM covering_folders))
+              AND id NOT IN (SELECT id FROM hidden_folders)
+              AND id NOT IN (SELECT id FROM archived_folders)
             ORDER BY name COLLATE NOCASE ASC"""
     )
     fun observeAvailableOffline(chatId: Long?): Flow<List<FolderWithCount>>
@@ -151,7 +195,7 @@ interface FolderDao {
                UNION
                SELECT folders.id FROM folders
                JOIN covering_folders ON folders.parentId = covering_folders.id
-           )
+           ), $HIDDEN_TREE
            SELECT folders.*,
                   (SELECT COUNT(*) FROM files
                     WHERE files.folderId = folders.id AND files.trashedAt IS NULL) AS fileCount,
@@ -160,6 +204,7 @@ interface FolderDao {
              FROM folders
             WHERE trashedAt IS NULL AND isArchived = 1 AND chatId IS :chatId
               AND (parentId IS NULL OR parentId NOT IN (SELECT id FROM covering_folders))
+              AND id NOT IN (SELECT id FROM hidden_folders)
             ORDER BY name COLLATE NOCASE ASC"""
     )
     fun observeArchived(chatId: Long?): Flow<List<FolderWithCount>>
@@ -221,6 +266,9 @@ interface FolderDao {
 
     @Query("UPDATE folders SET isArchived = :archived, changedAt = :changedAt WHERE id = :id")
     suspend fun setArchived(id: String, archived: Boolean, changedAt: Long)
+
+    @Query("UPDATE folders SET icon = :icon, changedAt = :changedAt WHERE id = :id")
+    suspend fun setIcon(id: String, icon: String?, changedAt: Long)
 
     @Query(
         """UPDATE folders SET trashedAt = :trashedAt, preTrashParentId = parentId, parentId = NULL,

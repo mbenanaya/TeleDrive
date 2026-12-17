@@ -1,5 +1,6 @@
 package com.drdisagree.teledrive.data.local.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
@@ -8,5 +9,7 @@ import androidx.room.PrimaryKey
 data class FolderTombstoneEntity(
     @PrimaryKey val id: String,
     val chatId: Long?,
-    val deletedAt: Long
+    val deletedAt: Long,
+    val mergedInto: String? = null,
+    @ColumnInfo(defaultValue = "0") val pendingPublish: Boolean = false
 )

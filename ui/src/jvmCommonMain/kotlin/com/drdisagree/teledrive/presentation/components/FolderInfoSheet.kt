@@ -9,12 +9,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.unit.dp
+import com.drdisagree.teledrive.presentation.components.glass.GlassModalBottomSheet
 import com.drdisagree.teledrive.resources.Res
 import com.drdisagree.teledrive.resources.info_contents
 import com.drdisagree.teledrive.resources.info_created
@@ -28,38 +28,40 @@ import com.drdisagree.teledrive.presentation.common.Formatters
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FolderInfoSheet(folder: DriveFolder, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 8.dp)
-        ) {
-            Text(text = folder.name, style = MaterialTheme.typography.titleLarge)
-            Spacer(Modifier.height(16.dp))
+    GlassModalBottomSheet(onDismissRequest = onDismiss) {
+        FocusRingHost {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 8.dp)
+            ) {
+                Text(text = folder.name, style = MaterialTheme.typography.titleLarge)
+                Spacer(Modifier.height(16.dp))
 
-            FolderInfoRow(
-                label = stringResource(Res.string.info_contents),
-                value = folder.contentsLabel()
-            )
-
-            HorizontalDivider(Modifier.padding(vertical = 12.dp))
-
-            FolderInfoRow(
-                label = stringResource(Res.string.info_created),
-                value = Formatters.dateTime(folder.createdAt)
-            )
-            FolderInfoRow(
-                label = stringResource(Res.string.info_modified),
-                value = Formatters.dateTime(folder.modifiedAt)
-            )
-            FolderInfoRow(
-                label = stringResource(Res.string.info_favorite),
-                value = stringResource(
-                    if (folder.isFavorite) Res.string.info_yes else Res.string.info_no
+                FolderInfoRow(
+                    label = stringResource(Res.string.info_contents),
+                    value = folder.contentsLabel()
                 )
-            )
 
-            Spacer(Modifier.height(24.dp))
+                HorizontalDivider(Modifier.padding(vertical = 12.dp))
+
+                FolderInfoRow(
+                    label = stringResource(Res.string.info_created),
+                    value = Formatters.dateTime(folder.createdAt)
+                )
+                FolderInfoRow(
+                    label = stringResource(Res.string.info_modified),
+                    value = Formatters.dateTime(folder.modifiedAt)
+                )
+                FolderInfoRow(
+                    label = stringResource(Res.string.info_favorite),
+                    value = stringResource(
+                        if (folder.isFavorite) Res.string.info_yes else Res.string.info_no
+                    )
+                )
+
+                Spacer(Modifier.height(24.dp))
+            }
         }
     }
 }

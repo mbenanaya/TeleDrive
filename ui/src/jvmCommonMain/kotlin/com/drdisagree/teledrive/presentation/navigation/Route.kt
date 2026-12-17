@@ -20,7 +20,11 @@ sealed interface Route {
     data object Gallery : Route
 
     @Serializable
-    data class GalleryAlbum(val folderId: String?, val title: String) : Route
+    data class GalleryAlbum(
+        val folderId: String?,
+        val title: String,
+        val favorites: Boolean = false
+    ) : Route
 
     @Serializable
     /**
@@ -29,7 +33,6 @@ sealed interface Route {
      */
     data class Preview(
         val fileId: String,
-        val mediaOnly: Boolean = false,
         val folderId: String? = null,
         val filterByFolder: Boolean = false,
         val nameQuery: String? = null,
@@ -38,6 +41,8 @@ sealed interface Route {
         val availableOfflineOnly: Boolean = false,
         val hiddenOnly: Boolean = false,
         val archivedOnly: Boolean = false,
+        val showHidden: Boolean = false,
+        val showArchived: Boolean = false,
         val sortField: String? = null,
         val sortDescending: Boolean = false
     ) : Route
@@ -46,7 +51,7 @@ sealed interface Route {
     data object Transfers : Route
 
     @Serializable
-    data object Search : Route
+    data class Search(val category: String? = null, val folderId: String? = null) : Route
 
     @Serializable
     data object Trash : Route

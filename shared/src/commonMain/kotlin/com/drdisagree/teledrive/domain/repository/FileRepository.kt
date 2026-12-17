@@ -21,6 +21,12 @@ interface FileRepository {
 
     fun pagedGallery(spec: FileQuerySpec): Flow<PagingData<GalleryEntry>>
 
+    fun observeHiddenAlbums(sortField: FileSortField, direction: SortDirection): Flow<List<MediaAlbum>>
+
+    fun observeArchivedAlbums(sortField: FileSortField, direction: SortDirection): Flow<List<MediaAlbum>>
+
+    fun observeFavoritesAlbum(sortField: FileSortField): Flow<MediaAlbum?>
+
     fun galleryDays(spec: FileQuerySpec): Flow<List<GalleryDay>>
 
     fun observeFiles(spec: FileQuerySpec): Flow<List<DriveFile>>
@@ -38,7 +44,7 @@ interface FileRepository {
 
     fun observeRecent(limit: Int): Flow<List<DriveFile>>
 
-    fun observeAlbums(showHidden: Boolean, showArchived: Boolean): Flow<List<MediaAlbum>>
+    fun observeAlbums(sortField: FileSortField, direction: SortDirection): Flow<List<MediaAlbum>>
 
     fun observeFolders(
         parentId: String?,
@@ -51,12 +57,15 @@ interface FileRepository {
     fun searchFolders(
         nameQuery: String,
         showHidden: Boolean = false,
-        showArchived: Boolean = false
+        showArchived: Boolean = false,
+        underFolderId: String? = null
     ): Flow<List<DriveFolder>>
 
     fun observeStorageByCategory(): Flow<List<StorageSlice>>
 
     fun observeFolder(id: String): Flow<DriveFolder?>
+
+    fun observeFolderPath(id: String): Flow<List<DriveFolder>>
 
     suspend fun getFolder(id: String): DriveFolder?
 
@@ -105,6 +114,8 @@ interface FileRepository {
 
     suspend fun setFolderArchived(id: String, archived: Boolean)
 
+    suspend fun setFolderIcon(id: String, icon: String?)
+
     suspend fun setFolderAvailableOffline(id: String, available: Boolean)
 
     suspend fun importLocalFile(
@@ -149,4 +160,6 @@ interface FileRepository {
     fun observeReclaimableBytes(): Flow<Long>
 
     suspend fun freeUpSpace(): AppResult<LocalCleanup>
+
+    fun needsLocalCopyConsent(): Boolean
 }

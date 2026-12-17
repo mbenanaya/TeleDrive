@@ -41,6 +41,14 @@
         <item quantity="one">%1$d arquivo criptografado ignorado. Restaure o backup da chave para indexá-lo.</item>
         <item quantity="other">%1$d arquivos criptografados ignorados. Restaure o backup da chave para indexá-los.</item>
     </plurals>
+    <plurals name="files_removed_local_copies">
+        <item quantity="one">%1$d cópia local removida</item>
+        <item quantity="other">%1$d cópias locais removidas</item>
+    </plurals>
+    <plurals name="files_kept_offline_copies">
+        <item quantity="one">Mantido %1$d arquivo disponível off-line</item>
+        <item quantity="other">Mantidos %1$d arquivos disponíveis off-line</item>
+    </plurals>
     <plurals name="home_encrypted_message">
         <item quantity="one">%1$d arquivo nesta unidade está criptografado. Restaure sua chave de criptografia para vê-lo.</item>
         <item quantity="other">%1$d arquivos nesta unidade estão criptografados. Restaure sua chave de criptografia para vê-los.</item>
@@ -64,6 +72,16 @@
         <item quantity="one">%1$d arquivo na fila</item>
         <item quantity="other">%1$d arquivos na fila</item>
     </plurals>
+    <plurals name="home_transfers_in_progress">
+        <item quantity="one">%1$d transferência em andamento</item>
+        <item quantity="other">%1$d transferências em andamento</item>
+    </plurals>
+    <string name="home_transfers_done">%1$s concluído · %2$s de %3$s</string>
+    <string name="home_session_detail">%1$s · %2$s de %3$s</string>
+    <plurals name="home_transfers_failed">
+        <item quantity="one">%1$d transferência falhou</item>
+        <item quantity="other">%1$d transferências falharam</item>
+    </plurals>
     <plurals name="transfers_more_queued">
         <item quantity="one">mais %1$d não exibido</item>
         <item quantity="other">mais %1$d não exibidos</item>
@@ -86,8 +104,10 @@
     <string name="common_backup_queued">Na fila</string>
     <string name="common_backup_uploading">Enviando</string>
     <string name="common_cancel">Cancelar</string>
+    <string name="common_category_apps">Apps</string>
     <string name="common_category_archives">Arquivos compactados</string>
     <string name="common_category_audio">Áudio</string>
+    <string name="common_category_books">Livros</string>
     <string name="common_category_documents">Documentos</string>
     <string name="common_category_other">Outro</string>
     <string name="common_category_photos">Fotos</string>
@@ -151,6 +171,8 @@
     <string name="session_broken_action">Entrar novamente</string>
     <string name="session_broken_message">Este dispositivo não consegue mais ler a sessão salva do Telegram. Isso geralmente ocorre após restaurar um backup em outro dispositivo ou alterar o bloqueio de tela. Seus arquivos permanecem seguros no canal. Entre novamente para acessá-los.</string>
     <string name="session_broken_title">Sessão ilegível</string>
+    <string name="session_revoked_message">O Telegram encerrou esta sessão, por exemplo em Dispositivos em outro app do Telegram. Seus arquivos estão seguros no canal. Entre novamente para acessá-los.</string>
+    <string name="session_revoked_title">Sessão do Telegram encerrada</string>
 
     <!-- Onboarding flow -->
     <string name="onboarding_action_continue">Continuar</string>
@@ -259,7 +281,10 @@
     <string name="onboarding_toggle_wifi_only">Apenas por Wi-Fi</string>
 
     <!-- Home -->
-    <string name="home_active_transfers">%1$d transferências ativas</string>
+    <plurals name="home_active_transfers">
+        <item quantity="one">%1$d transferência ativa</item>
+        <item quantity="other">%1$d transferências ativas</item>
+    </plurals>
     <string name="home_backing_up">Fazendo backup…</string>
     <string name="home_backup_waiting_charger">Aguardando carregador</string>
     <string name="home_backup_waiting_wifi">Aguardando Wi-Fi</string>
@@ -287,16 +312,18 @@
     <string name="home_scanning">Verificando…</string>
     <string name="home_sync_now">Sincronizar agora</string>
     <string name="home_section_favorites">Favoritos</string>
+    <string name="home_see_all">Ver tudo</string>
     <string name="home_section_recent">Recentes</string>
     <string name="home_section_storage">Armazenamento</string>
-    <string name="home_session_progress">%1$d de %2$d arquivos</string>
+    <plurals name="home_session_progress">
+        <item quantity="one">%1$d de %2$d arquivo</item>
+        <item quantity="other">%1$d de %2$d arquivos</item>
+    </plurals>
     <string name="home_status_connected">Conectado</string>
     <string name="home_status_connecting">Conectando…</string>
     <string name="home_status_offline">Offline</string>
     <string name="home_status_rebuilding">Reconstruindo índice…</string>
     <string name="home_status_syncing">Sincronizando…</string>
-    <string name="home_storage_percent">%1$d%</string>
-    <string name="home_storage_percent_min">&lt;1%</string>
     <string name="home_switched_drive">Alternado para %1$s</string>
     <string name="home_transfer_history">Histórico de transferências</string>
     <string name="home_transfer_history_subtitle">Envios e downloads</string>
@@ -314,6 +341,8 @@
     <string name="files_archive">Arquivar</string>
     <string name="files_back_import_appear">Os arquivos salvos em backup ou importados aparecem aqui.</string>
     <string name="files_copy">Copiar para…</string>
+    <string name="files_change_icon">Alterar ícone</string>
+    <string name="files_default_icon">Padrão</string>
     <string name="files_copy_here">Copiar aqui</string>
     <string name="files_copy_to">Copiar para</string>
     <string name="files_delete_local">Excluir cópia local</string>
@@ -335,9 +364,7 @@
     <string name="files_files_exist_message">Substituir move os arquivos existentes para a Lixeira. Manter ambos envia os novos arquivos com um número em cada nome.</string>
     <string name="files_file_replace">Substituir</string>
     <string name="files_file_keep_both">Manter ambos</string>
-    <string name="upload_damaged_title">Envio danificado</string>
-    <string name="upload_damaged_message_one">“%1$s” não foi enviado corretamente, então a cópia danificada foi removida. O arquivo neste dispositivo foi mantido. Tente novamente em Transferências.</string>
-    <string name="upload_damaged_message_many">Estes arquivos não foram enviados corretamente, então as cópias danificadas foram removidas. Os arquivos neste dispositivo foram mantidos. Tente novamente em Transferências.</string>
+    <string name="files_file_skip">Pular</string>
     <string name="files_import_preparing">Preparando arquivos para envio…</string>
     <string name="files_import_restored">%1$d restaurados da lixeira</string>
     <string name="files_import_uploading">Enviando %1$d</string>
@@ -373,13 +400,16 @@
     <string name="files_copied_all">%1$d copiados</string>
     <string name="files_copied_partial">%1$d de %2$d copiados</string>
     <string name="files_cut_count">%1$d recortados. Abra uma pasta e pressione Ctrl+V para movê-los para lá</string>
+    <string name="files_cut">Recortar</string>
+    <string name="files_paste">Colar</string>
     <string name="files_moving_to_trash">Movendo %1$d para a lixeira…</string>
     <string name="files_queued_for_download">%1$d na fila para download</string>
     <string name="files_queued_for_upload">%1$d na fila para envio</string>
     <string name="files_queued_partial">%1$d na fila, %2$d com falha</string>
-    <string name="files_removed_local_copies">%1$d cópias locais removidas</string>
-    <string name="files_kept_offline_copies">Mantidos %1$d arquivo(s) disponíveis off-line</string>
     <string name="files_sync_result">%1$d novos, %2$d atualizados</string>
+    <string name="upload_damaged_title">Envio danificado</string>
+    <string name="upload_damaged_message_one">“%1$s” não foi enviado corretamente, então a cópia danificada foi removida. O arquivo neste dispositivo foi mantido. Tente novamente em Transferências.</string>
+    <string name="upload_damaged_message_many">Estes arquivos não foram enviados corretamente, então as cópias danificadas foram removidas. Os arquivos neste dispositivo foram mantidos. Tente novamente em Transferências.</string>
 
     <!-- File and folder info -->
     <string name="info_added">Adicionado</string>
@@ -400,6 +430,7 @@
     <string name="info_modified">Modificado</string>
     <string name="info_no">Não</string>
     <string name="info_path">Caminho</string>
+    <string name="info_folder">Pasta</string>
     <string name="info_resolution">Resolução</string>
     <string name="info_sha256">SHA-256</string>
     <string name="info_size">Tamanho</string>
@@ -468,20 +499,38 @@
     <string name="preview_open_link">Abrir link</string>
     <string name="preview_page_number">Página %1$d</string>
     <string name="preview_pdf_open_failed">Não foi possível abrir o PDF</string>
+    <string name="preview_pdf_copy">Copiar</string>
+    <string name="preview_pdf_search">Pesquisar no documento</string>
+    <string name="preview_pdf_no_matches">Nenhum resultado</string>
+    <string name="preview_pdf_match_count">%1$d de %2$d</string>
+    <string name="preview_pdf_previous_match">Resultado anterior</string>
+    <string name="preview_pdf_next_match">Próximo resultado</string>
+    <string name="preview_pdf_close_search">Fechar pesquisa</string>
     <string name="preview_playback_speed">Velocidade de reprodução</string>
     <string name="preview_preparing">Preparando %1$s</string>
     <string name="preview_previous">Arquivo anterior</string>
     <string name="preview_progress_bytes">%1$s de %2$s</string>
     <string name="preview_read_failed">Não foi possível ler o arquivo</string>
+    <string name="preview_document_failed">Não foi possível ler este documento</string>
+    <string name="preview_document_empty">Este documento não tem nada para mostrar</string>
+    <string name="preview_document_truncated">Só a primeira parte deste documento é exibida</string>
+    <string name="preview_slide">Slide %1$d</string>
     <string name="preview_remove_favorites">Remover dos favoritos</string>
     <string name="preview_removed_favorites">Removido dos favoritos</string>
     <string name="preview_requires_download">Este arquivo tem %1$s e não foi baixado neste dispositivo.</string>
     <string name="preview_share_chooser_title">Compartilhar</string>
     <string name="preview_share_copy">Compartilhar uma cópia</string>
+    <string name="preview_open_with">Abrir com</string>
+    <string name="preview_copy_image">Copiar imagem</string>
+    <string name="preview_image_copied">Imagem copiada</string>
+    <string name="preview_copy_image_failed">Não foi possível copiar a imagem</string>
     <string name="preview_truncated_download_view">\nPré-visualização truncada. Baixe para visualizar o arquivo completo.</string>
     <string name="preview_unarchive">Desarquivar</string>
     <string name="preview_unarchived">Desarquivado</string>
     <string name="preview_unhidden">Reexibido</string>
+    <string name="preview_play_in_another_app">Reproduzir em outro app</string>
+    <string name="preview_no_player_app">Nenhum app neste dispositivo consegue reproduzir isto</string>
+    <string name="preview_stream_failed">Não foi possível iniciar a transmissão</string>
 
     <!-- Player -->
     <string name="player_audio_track">Faixa de áudio</string>
@@ -558,6 +607,9 @@
     <string name="transfer_stage_joining">Mesclando partes</string>
     <string name="transfer_stage_sealing">Criptografando parte</string>
     <string name="transfer_stage_verifying">Verificando arquivo</string>
+    <string name="transfer_eta_seconds">%1$d s</string>
+    <string name="transfer_eta_minutes">%1$d min %2$d s</string>
+    <string name="transfer_eta_hours">%1$d h %2$d min</string>
     <string name="transfer_type_backup">Backup</string>
     <string name="transfer_type_download">Download</string>
     <string name="transfer_type_restore">Restauração</string>
@@ -603,34 +655,42 @@
     <string name="channels_rename_drive">Renomear drive</string>
     <string name="channels_renames_channel_telegram_well">Também renomeia o canal no Telegram.</string>
     <string name="channels_renaming">Renomeando</string>
+    <string name="channels_change_picture">Alterar imagem</string>
+    <string name="channels_pause_backup">Pausar backup</string>
+    <string name="channels_resume_backup">Retomar backup</string>
+    <string name="channels_backup_paused">Backup pausado</string>
+    <string name="channels_choose_from_device">Escolher do dispositivo</string>
+    <string name="channels_remove_picture">Remover imagem</string>
+    <string name="channels_updating_picture">Atualizando imagem…</string>
 
     <!-- Settings home -->
     <string name="settings">Configurações</string>
     <string name="settings_section_about_subtitle">Versão, links e atualizações</string>
     <string name="settings_section_about_title">Sobre</string>
-    <string name="settings_section_account_subtitle">Sessão do Telegram, sincronização, sair</string>
+    <string name="settings_section_account_subtitle">Drives, índice, sair</string>
     <string name="settings_section_account_title">Conta</string>
-    <string name="settings_section_advanced_subtitle">Transferências, repetições, proxy, registros</string>
+    <string name="settings_section_advanced_subtitle">Proxy, transferências, depuração</string>
     <string name="settings_section_advanced_title">Avançado</string>
     <string name="settings_section_appearance_subtitle">Tema, grade, layout</string>
     <string name="settings_section_appearance_title">Aparência</string>
-    <string name="settings_section_backup_subtitle">Pastas, agendamento, rede</string>
+    <string name="settings_section_backup_subtitle">Pastas, agendamento, regras</string>
     <string name="settings_section_backup_title">Backup</string>
-    <string name="settings_section_notifications_subtitle">Alertas de progresso e falhas</string>
+    <string name="settings_section_notifications_subtitle">Resultados de backup e falhas</string>
     <string name="settings_section_notifications_title">Notificações</string>
-    <string name="settings_section_permissions_subtitle">Acesso a mídia, notificações</string>
+    <string name="settings_section_permissions_subtitle">Armazenamento, notificações, bateria</string>
     <string name="settings_section_permissions_title">Permissões</string>
-    <string name="settings_section_playback_subtitle">Streaming, áudio em segundo plano</string>
+    <string name="settings_section_playback_subtitle">Streaming, retomar reprodução</string>
     <string name="settings_section_playback_title">Reprodução</string>
-    <string name="settings_section_security_subtitle">Bloqueio do app, criptografia</string>
+    <string name="settings_section_security_subtitle">Privacidade, criptografia</string>
     <string name="settings_section_security_title">Segurança</string>
-    <string name="settings_section_storage_subtitle">Cache, limpeza automática da lixeira</string>
+    <string name="settings_section_storage_subtitle">Downloads, cache, lixeira</string>
     <string name="settings_section_storage_title">Armazenamento</string>
 
     <!-- Settings: account -->
     <string name="settings_files_stay_telegram_channel">Seus arquivos permanecem no canal do Telegram. Este dispositivo descarta seu índice, miniaturas e caches, e os reconstrói quando você entrar novamente.</string>
     <string name="settings_log">Sair</string>
     <string name="settings_log_telegram">Sair do Telegram?</string>
+    <string name="settings_logging_out">Saindo…</string>
     <string name="settings_reading_channel">Lendo seu canal de armazenamento</string>
     <string name="settings_rebuild_index_telegram">Reconstruir índice a partir do Telegram</string>
     <string name="settings_removes_session_stored_api">Remove a sessão e as credenciais da API armazenadas</string>
@@ -640,6 +700,7 @@
     <string name="settings_state_connecting">Conectando</string>
     <string name="settings_state_syncing">Sincronizando</string>
     <string name="settings_state_waiting_network">Aguardando rede</string>
+    <string name="settings_account_premium">Premium (envios de 4 GB)</string>
     <string name="settings_switch_drives_create_another">Alterne entre drives, crie outro ou remova um</string>
     <string name="settings_telegram_account">Conta do Telegram</string>
 
@@ -648,7 +709,20 @@
     <string name="settings_add_another_folder">Adicionar outra pasta</string>
     <string name="settings_automatic_backup">Backup automático</string>
     <string name="settings_back_new_media_instantly">Fazer backup de novas mídias imediatamente</string>
+    <string name="settings_back_new_files_instantly">Fazer backup de novos arquivos na hora</string>
     <string name="settings_backup_folders_title">Pastas de backup</string>
+    <string name="settings_group_display">Exibição</string>
+    <string name="settings_group_layout">Layout</string>
+    <string name="settings_group_content">Conteúdo</string>
+    <string name="settings_group_files">Arquivos</string>
+    <string name="settings_group_space">Espaço</string>
+    <string name="settings_group_privacy">Privacidade</string>
+    <string name="settings_group_encryption">Criptografia</string>
+    <string name="settings_group_schedule">Agendamento</string>
+    <string name="settings_group_rules">Regras</string>
+    <string name="settings_group_network">Rede</string>
+    <string name="settings_group_transfers">Transferências</string>
+    <string name="settings_group_debugging">Depuração</string>
     <string name="settings_backup_interval">Intervalo de backup</string>
     <string name="settings_folder_unreadable">Essa pasta não pode ser lida diretamente</string>
     <string name="settings_no_folders_selected">Nenhuma pasta selecionada, portanto o backup de pastas não fará nada. Os envios manuais pela tela Arquivos não são afetados.</string>
@@ -656,8 +730,11 @@
     <string name="settings_remove_backup_folder">Remover pasta de backup?</string>
     <string name="settings_skip_files_larger_than">Ignorar arquivos maiores que</string>
     <string name="settings_uploads_photos_videos_soon">Envia fotos e vídeos assim que forem adicionados</string>
+    <string name="settings_uploads_new_files_soon">Envia arquivos novos e alterados assim que aparecem</string>
     <string name="settings_wi_fi_only">Fazer backup apenas por Wi-Fi</string>
     <string name="settings_wi_fi_only_summary">Backups automáticos aguardam uma conexão não tarifada</string>
+    <string name="settings_start_with_computer">Iniciar com o computador</string>
+    <string name="settings_start_with_computer_summary">Abre na bandeja para o backup continuar</string>
 
     <!-- Settings: storage -->
     <string name="settings_auto_clear_trash">Limpar lixeira automaticamente</string>
@@ -673,9 +750,14 @@
     <string name="settings_free_up_none">Nenhum arquivo com backup está ocupando espaço local</string>
     <string name="settings_clear_thumbnails_action">Limpar miniaturas</string>
     <string name="settings_clear_thumbnails_title">Limpar miniaturas?</string>
+    <string name="settings_free_up_space_started">Liberando espaço em segundo plano</string>
     <string name="settings_free_up_space_title">Liberar %1$s?</string>
+    <string name="settings_keep_folder_structure">Manter estrutura de pastas</string>
+    <string name="settings_keep_folder_structure_summary">Recria suas pastas do TeleDrive ao baixar. Quando desativado, os arquivos são salvos direto na pasta TeleDrive.</string>
     <string name="settings_delete_after_upload">Excluir cópia local após o backup</string>
     <string name="settings_delete_after_upload_summary">Remove o arquivo deste dispositivo assim que ele estiver armazenado no canal e o hash ainda corresponder. Arquivos disponíveis off-line nunca são removidos.</string>
+    <string name="settings_delete_after_upload_confirm">Excluir cópias locais após o backup?</string>
+    <string name="settings_delete_after_upload_turn_on">Ativar</string>
     <string name="settings_gallery_previews_regenerated_browse">As pré-visualizações da galeria serão geradas novamente conforme você navega. Seus arquivos não serão afetados.</string>
     <string name="settings_local_copies_files_already">As cópias locais dos arquivos que já estão salvos em backup no Telegram serão excluídas deste dispositivo. Elas permanecem no seu canal do Telegram e podem ser baixadas novamente.</string>
 
@@ -686,23 +768,27 @@
     <string name="settings_block_screenshots">Bloquear capturas de tela</string>
     <string name="settings_block_screenshots_app_lock">Sempre ativo enquanto o Bloqueio do app estiver ativo</string>
     <string name="settings_change_passphrase">Alterar frase de recuperação</string>
+    <string name="settings_change_passphrase_action">Alterar</string>
     <string name="settings_confirm_removing_lock">Confirme sua identidade antes de remover o bloqueio</string>
     <string name="settings_encrypt_thumbnails">Criptografar miniaturas</string>
     <string name="settings_encrypt_uploads">Criptografar envios</string>
     <string name="settings_encryption_stays_off">A criptografia fica desativada até que uma frase de recuperação seja definida</string>
     <string name="settings_enter_passphrase_used_backing">Insira a frase de recuperação usada ao fazer o backup da chave.</string>
     <string name="settings_files_sealed_leaving_device">Os arquivos são lacrados antes de saírem deste dispositivo. Requer uma frase de recuperação.</string>
-    <string name="settings_forgot_show_hint">Esqueceu? Exibir dica</string>
     <string name="settings_hides_app_screenshots_screen">Oculta o app em capturas e gravações de tela e na tela de apps recentes</string>
     <string name="settings_hint_optional">Dica (opcional)</string>
     <string name="settings_key_backup_stored">O backup da chave fica armazenado no seu canal do Telegram</string>
     <string name="settings_no_key_backup_found">Nenhum backup de chave foi encontrado no seu canal de armazenamento.</string>
+    <string name="settings_key_hint">Dica: %1$s</string>
+    <string name="settings_key_no_hint">Nenhuma dica foi salva com este backup.</string>
     <string name="settings_no_recovery_passphrase">Nenhuma frase de recuperação</string>
     <string name="settings_passphrase">Frase de recuperação</string>
     <string name="settings_passphrase_min_length">Pelo menos %1$d caracteres</string>
     <string name="settings_passphrases_do_not_match">As frases de recuperação não coincidem</string>
     <string name="settings_protects_cached_previews_device">Protege as pré-visualizações em cache com uma chave exclusiva do dispositivo. Não precisa de frase de recuperação. A galeria fica mais lenta.</string>
-    <string name="settings_reading_hint">Lendo dica…</string>
+    <string name="settings_looking_for_key_backup">Procurando o backup da chave deste drive…</string>
+    <string name="settings_key_backup_check_failed">Não foi possível verificar o backup da chave. Toque para tentar de novo.</string>
+    <string name="settings_key_on_device">A chave deste drive já está neste dispositivo</string>
     <string name="settings_repeat_passphrase">Repetir frase de recuperação</string>
     <string name="settings_require_fingerprint_screen_lock">Exigir impressão digital ou bloqueio de tela</string>
     <string name="settings_required_before_encrypt">Necessário antes de criptografar os envios</string>
@@ -720,7 +806,11 @@
     <!-- Settings: appearance -->
     <string name="settings_archived_shortcut">Atalho para Arquivados</string>
     <string name="settings_compact_layout">Layout compacto</string>
-    <string name="settings_dynamic_color">Cor dinâmica</string>
+    <string name="settings_tighter_list_rows_without">Linhas de lista mais compactas, sem exibir tamanho e data</string>
+    <string name="settings_liquid_glass">Vidro líquido</string>
+    <string name="settings_liquid_glass_summary">Efeito de vidro na barra de navegação e nas barras superiores.</string>
+    <string name="settings_liquid_glass_battery_saver">Desativar na economia de bateria</string>
+    <string name="settings_liquid_glass_battery_saver_summary">Usa barras sólidas enquanto a economia de bateria estiver ativa.</string>
     <string name="settings_gallery_grid_columns">Colunas da grade na galeria</string>
     <string name="settings_gallery_grid_view">Visualização em grade na galeria</string>
     <string name="settings_grid_columns">Colunas da grade nos arquivos</string>
@@ -732,22 +822,23 @@
     <string name="settings_shows_hidden_collection_home">Exibe a coleção de Ocultos na tela inicial</string>
     <string name="settings_theme">Tema</string>
     <string name="settings_language">Idioma</string>
-    <string name="language_system">Padrão do sistema</string>
-    <string name="language_english">English</string>
-    <string name="language_russian">Русский</string>
-    <string name="language_portuguese_br">Português (Brasil)</string>
-    <string name="language_chinese">简体中文</string>
-    <string name="language_spanish">Español</string>
-    <string name="language_indonesian">Bahasa Indonesia</string>
-    <string name="language_italian">Italiano</string>
-    <string name="settings_tighter_list_rows_without">Linhas de lista mais compactas, sem exibir tamanho e data</string>
-    <string name="settings_use_wallpaper_colors_available">Usar as cores do papel de parede quando disponíveis</string>
+    <string name="settings_app_icon">Ícone do app</string>
+    <string name="settings_group_colors">Cores</string>
+    <string name="settings_color_style">Estilo de cor</string>
+    <string name="settings_color_style_system">Segue as cores do sistema</string>
+    <string name="settings_pure_black">Preto puro</string>
+    <string name="settings_pure_black_summary">Usa fundo preto no modo escuro.</string>
+    <string name="settings_app_icon_note_android">Alguns launchers removem o atalho da tela inicial quando o ícone muda.</string>
+    <string name="settings_app_icon_note_desktop">Muda o ícone da janela e da barra de tarefas enquanto o TeleDrive está em execução.</string>
+    <string name="settings_export_icon">Exportar ícone</string>
     <string name="theme_dark">Escuro</string>
     <string name="theme_light">Claro</string>
     <string name="theme_system">Seguir o sistema</string>
 
     <!-- Settings: playback -->
     <string name="settings_background_playback">Reprodução em segundo plano</string>
+    <string name="settings_resume_playback">Retomar reprodução</string>
+    <string name="settings_resume_playback_summary">Continua vídeos e áudios de onde você parou</string>
     <string name="settings_play_videos_load_instead">Reproduzir vídeos enquanto carregam em vez de baixar primeiro</string>
     <string name="settings_stream_downloading">Transmitir antes de baixar</string>
 
@@ -757,6 +848,12 @@
 
     <!-- Settings: advanced -->
     <string name="settings_debug_logging">Registro de depuração</string>
+    <string name="settings_share_debug_log">Compartilhar registro</string>
+    <string name="settings_share_debug_log_subtitle">Envie o registro de depuração para anexar a um relatório de bug</string>
+    <string name="settings_show_debug_log">Mostrar arquivo de log</string>
+    <string name="settings_show_debug_log_subtitle">Abrir o log de depuração para anexar a um relatório de erro</string>
+    <string name="settings_debug_log_reveal_failed">Não foi possível abrir a pasta do log</string>
+    <string name="settings_debug_log_empty">Nada registrado ainda. Reproduza o problema e depois compartilhe o registro.</string>
     <string name="settings_link_previews">Pré-visualização de links</string>
     <string name="settings_link_previews_subtitle">O Telegram busca o título e a imagem dos links salvos</string>
     <string name="settings_parallel_transfers">Transferências simultâneas</string>
@@ -764,7 +861,7 @@
     <string name="settings_proxy_subtitle">Acesse o Telegram onde ele estiver bloqueado</string>
     <string name="settings_retry_attempts">Tentativas</string>
     <string name="settings_transfers_wi_fi_only">Transferir apenas por Wi-Fi</string>
-    <string name="settings_transfers_wi_fi_only_summary">Aplica-se a envios e downloads iniciados por você</string>
+    <string name="settings_transfers_wi_fi_only_summary">Aplica-se a todos os envios, downloads e backups</string>
 
     <!-- Exclusions -->
     <string name="exclusions_change_file">Alterar arquivo</string>
@@ -772,7 +869,7 @@
     <string name="exclusions_choose_file">Escolher arquivo</string>
     <string name="exclusions_choose_folder">Escolher pasta</string>
     <string name="exclusions_dot_names">Nomes iniciados por ponto</string>
-    <string name="exclusions_size_in_bytes">Tamanho em bytes</string>
+    <string name="exclusions_size_in_mb">Tamanho em MB</string>
     <string name="exclusions_type_extension">Extensão</string>
     <string name="exclusions_type_file">Arquivo</string>
     <string name="exclusions_type_folder">Pasta</string>
@@ -782,6 +879,7 @@
     <string name="exclusions_type_pattern">Padrão</string>
     <string name="settings_add_exclusion">Adicionar exclusão</string>
     <string name="settings_choose_folder_device">Escolha qualquer pasta neste dispositivo</string>
+    <string name="settings_drive_own_key">Este drive tem uma chave própria</string>
     <string name="settings_excluded_files_folders_skipped">Arquivos e pastas excluídos são ignorados pelo backup automático.</string>
     <string name="settings_exclusion_remove_message">&quot;%1$s&quot; será incluído nos backups novamente.</string>
     <string name="settings_exclusions">Exclusões</string>
@@ -837,7 +935,13 @@
     <string name="backup_folder_movies">Filmes</string>
     <string name="backup_folder_pictures">Imagens</string>
     <string name="backup_folder_remove_message">%1$s não será mais salvo em backup. Os arquivos já enviados permanecerão no Telegram.</string>
-    <string name="backup_folder_subtitle">%1$s \u00b7 Toque para remover</string>
+    <string name="backup_folder_subtitle">%1$s \u00b7 %2$s</string>
+    <string name="backup_folder_when_changed">Quando um arquivo muda</string>
+    <string name="backup_folder_keep_versions">Manter todas as versões</string>
+    <string name="backup_folder_keep_versions_summary">Arquivos alterados são enviados como novas cópias</string>
+    <string name="backup_folder_replace">Substituir a cópia antiga</string>
+    <string name="backup_folder_replace_summary">A versão anterior vai para a lixeira</string>
+    <string name="settings_remove_backup_folder_action">Remover pasta</string>
     <string name="backup_interval_with_sweep">%1$s \u00b7 varredura de sincronização</string>
     <string name="backup_paused">O backup está pausado</string>
 
@@ -877,6 +981,7 @@
     <string name="about_donate">Pagar um café</string>
     <string name="about_donate_summary">Apoie o trabalho por trás do aplicativo</string>
     <string name="about_no_update">Você está na versão mais recente</string>
+    <string name="about_update_check_failed">Não foi possível verificar atualizações</string>
     <string name="about_section_project">Projeto</string>
     <string name="about_section_updates">Atualizações</string>
     <string name="about_source_code">Código-fonte</string>
@@ -900,6 +1005,9 @@
     <string name="message_key_restored">Chave de criptografia restaurada; reindexando</string>
     <string name="message_moved_count">%1$d movidos</string>
     <string name="message_moved_to_trash">Movido para a lixeira</string>
+    <string name="message_folder_deleted">Esta pasta foi excluída</string>
+    <string name="message_folder_merged">Esta pasta foi mesclada com outra pasta de mesmo nome</string>
+    <string name="message_file_deleted">Este arquivo foi excluído</string>
     <string name="message_moved_to_trash_count">%1$d movidos para a lixeira</string>
     <string name="message_nothing_to_download">Nada para baixar</string>
     <string name="message_rebuild_done">Reconstruído: %1$d adicionados, %2$d atualizados, %3$d removidos</string>
@@ -937,6 +1045,7 @@
     <string name="error_timed_out">A operação expirou</string>
     <string name="error_transfer_incomplete">A transferência não foi concluída</string>
     <string name="error_unknown">Ocorreu um erro</string>
+    <string name="error_image_unreadable">Não foi possível ler essa imagem</string>
 
     <!-- Settings choice labels -->
     <string-array name="backup_interval_labels">
@@ -986,5 +1095,55 @@
         <item>Español</item>
         <item>Bahasa Indonesia</item>
         <item>Italiano</item>
+        <item>Türkçe</item>
+        <item>Deutsch</item>
+        <item>Français</item>
+        <item>Українська</item>
+        <item>Polski</item>
+        <item>日本語</item>
+        <item>한국어</item>
+        <item>Tiếng Việt</item>
+        <item>हिन्दी</item>
+        <item>العربية</item>
+        <item>فارسی</item>
+    </string-array>
+    <string-array name="launcher_icon_labels">
+        <item>Clássico</item>
+        <item>Claro</item>
+        <item>Meia-noite</item>
+        <item>Vidro fosco</item>
+        <item>Argila</item>
+        <item>Neon</item>
+        <item>Planta</item>
+        <item>Papel</item>
+        <item>Pixel</item>
+        <item>Pôr do sol</item>
+        <item>Aurora</item>
+        <item>Ouro</item>
+        <item>Monet</item>
+    </string-array>
+    <string-array name="theme_color_labels">
+        <item>Sistema</item>
+        <item>Azul</item>
+        <item>Verde-azulado</item>
+        <item>Verde</item>
+        <item>Amarelo</item>
+        <item>Laranja</item>
+        <item>Vermelho</item>
+        <item>Rosa</item>
+        <item>Roxo</item>
+        <item>Índigo</item>
+        <item>Marrom</item>
+    </string-array>
+    <string-array name="theme_style_labels">
+        <item>Tonal</item>
+        <item>Vibrante</item>
+        <item>Expressivo</item>
+        <item>Neutro</item>
+        <item>Monocromático</item>
+        <item>Fidelidade</item>
+        <item>Conteúdo</item>
+        <item>Arco-íris</item>
+        <item>Salada de frutas</item>
     </string-array>
 </resources>

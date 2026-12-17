@@ -1,9 +1,8 @@
 package com.drdisagree.teledrive.data.repository
 
 import com.drdisagree.teledrive.core.common.SafeLog
-import com.drdisagree.teledrive.core.crypto.CryptoKeys
+import com.drdisagree.teledrive.core.crypto.DriveKeys
 import com.drdisagree.teledrive.core.crypto.StreamCrypto
-import com.drdisagree.teledrive.core.crypto.WrappedKeyRepository
 import com.drdisagree.teledrive.core.files.AppStoragePaths
 import com.drdisagree.teledrive.core.telegram.RemoteDocument
 import com.drdisagree.teledrive.core.telegram.TelegramClient
@@ -36,7 +35,7 @@ class FolderStateSynchronizer(
     private val tombstoneDao: FolderTombstoneDao,
     private val settingsRepository: SettingsRepository,
     private val streamCrypto: StreamCrypto,
-    private val wrappedKeyRepository: WrappedKeyRepository,
+    private val driveKeys: DriveKeys,
     private val folderMerger: FolderMerger
 ) {
 
@@ -59,7 +58,7 @@ class FolderStateSynchronizer(
         val existing = findStateDocuments(chatId)
         var remote: RemoteFolderState? = null
         for (document in existing) {
-            when (val read = read(document)) {
+            when (val read = read(document, chatId)) {
                 is RemoteFolderRead.Ok -> remote = combined(remote, read.state)
                 RemoteFolderRead.Unreadable -> SafeLog.w(TAG, "Folder state unreadable, replacing it")
                 RemoteFolderRead.Unavailable -> error("Folder state download failed")
@@ -73,10 +72,12 @@ class FolderStateSynchronizer(
 
         val staging = File(storagePaths.cacheDir, RemoteFolderState.FILE_NAME)
         val payload = FolderStateCodec.encode(state).toByteArray(Charsets.UTF_8)
-        val prefs = settingsRepository.preferences.first()
-        staging.writeBytes(
-            if (prefs.encryptFiles && prefs.keyBackupCreated) seal(payload) else payload
-        )
+        val sealed = if (driveKeys.shouldEncrypt(chatId)) {
+            seal(payload, chatId) ?: return
+        } else {
+            payload
+        }
+        staging.writeBytes(sealed)
         try {
             telegramClient.uploadDocument(
                 chatId = chatId,
@@ -101,22 +102,21 @@ class FolderStateSynchronizer(
      * Sealed with the content key when encryption is on; older plaintext documents stay readable by
      * the magic header.
      */
-    private fun seal(payload: ByteArray): ByteArray {
-        val key = wrappedKeyRepository.get(CryptoKeys.CONTENT) ?: return payload
+    private fun seal(payload: ByteArray, chatId: Long): ByteArray? {
+        val key = driveKeys.get(chatId) ?: return null
         return MAGIC + streamCrypto.encryptBytes(key, payload)
     }
 
-    private fun unseal(blob: ByteArray): String? {
+    private fun unseal(blob: ByteArray, chatId: Long): String? {
         if (!blob.copyOfRange(0, minOf(MAGIC.size, blob.size)).contentEquals(MAGIC)) {
             return String(blob, Charsets.UTF_8)
         }
-        val key = wrappedKeyRepository.get(CryptoKeys.CONTENT) ?: return null
-        return runCatching {
-            String(
-                streamCrypto.decryptBytes(key, blob.copyOfRange(MAGIC.size, blob.size)),
-                Charsets.UTF_8
-            )
-        }.getOrNull()
+        val sealed = blob.copyOfRange(MAGIC.size, blob.size)
+        return listOfNotNull(driveKeys.ownKey(chatId), driveKeys.sharedKey())
+            .firstNotNullOfOrNull { key ->
+                runCatching { String(streamCrypto.decryptBytes(key, sealed), Charsets.UTF_8) }
+                    .getOrNull()
+            }
     }
 
     /** Never publishes, so applying other devices' changes cannot echo back. */
@@ -125,7 +125,7 @@ class FolderStateSynchronizer(
         val chatId = storageChatId()
         var remote: RemoteFolderState? = null
         for (document in findStateDocuments(chatId)) {
-            val read = read(document) as? RemoteFolderRead.Ok ?: continue
+            val read = read(document, chatId) as? RemoteFolderRead.Ok ?: continue
             remote = combined(remote, read.state)
         }
         val found = remote ?: return@withLock 0
@@ -133,14 +133,14 @@ class FolderStateSynchronizer(
         applyLocally(chatId, merged(chatId, found))
     }
 
-    private suspend fun read(document: RemoteDocument): RemoteFolderRead {
+    private suspend fun read(document: RemoteDocument, chatId: Long): RemoteFolderRead {
         var localPath: String? = null
         telegramClient.downloadDocument(document.remoteFileId).collect { event ->
             if (event is TelegramDownloadEvent.Completed) localPath = event.localPath
         }
         val blob = localPath?.let(::File)?.takeIf { it.exists() }?.readBytes()
             ?: return RemoteFolderRead.Unavailable
-        val payload = unseal(blob) ?: return RemoteFolderRead.Unreadable
+        val payload = unseal(blob, chatId) ?: return RemoteFolderRead.Unreadable
         return runCatching { FolderStateCodec.decode(payload) }
             .fold({ RemoteFolderRead.Ok(it) }, { RemoteFolderRead.Unreadable })
     }
@@ -164,7 +164,7 @@ class FolderStateSynchronizer(
         FolderStateMerge.merge(
             local = folderDao.allFolders(chatId).map { it.toEntry() },
             localDeleted = tombstoneDao.inChat(chatId).map {
-                RemoteFolderTombstone(it.id, it.deletedAt)
+                RemoteFolderTombstone(it.id, it.deletedAt, it.mergedInto)
             },
             remote = remote,
             keepDeletionsSince = deletionCutoff()
@@ -196,6 +196,7 @@ class FolderStateSynchronizer(
                 isArchived = entry.archived,
                 isFavorite = entry.favorite,
                 isAvailableOffline = existing?.isAvailableOffline == true,
+                icon = entry.icon,
                 trashedAt = entry.trashedAt,
                 preTrashParentId = entry.preTrashParentId,
                 pendingPublish = existing?.pendingPublish == true,
@@ -213,12 +214,20 @@ class FolderStateSynchronizer(
             changed++
         }
 
-        tombstoneDao.deleteExcept(chatId, state.deleted.map { it.id })
+        val keep = state.deleted.mapTo(mutableSetOf()) { it.id }
+        tombstoneDao.inChat(chatId).map { it.id }.filterNot { it in keep }
+            .chunked(SQL_BATCH)
+            .forEach { tombstoneDao.delete(chatId, it) }
+        val pending = tombstoneDao.pendingIds().toSet()
         tombstoneDao.upsert(
-            state.deleted.map { FolderTombstoneEntity(it.id, chatId, it.deletedAt) }
+            state.deleted.map {
+                FolderTombstoneEntity(it.id, chatId, it.deletedAt, it.mergedInto, pendingPublish = it.id in pending)
+            }
         )
         changed += folderMerger.mergeDuplicates(chatId)
         val all = folderDao.allFolders(chatId)
+        val survivors = state.deleted.mapNotNull { deletion -> deletion.mergedInto?.let { deletion.id to it } }.toMap()
+        val deletedIds = state.deleted.mapTo(mutableSetOf()) { it.id }
         for (deletion in state.deleted) {
             val folder = all.firstOrNull { it.id == deletion.id } ?: continue
             if (folder.changedAt > deletion.deletedAt ||
@@ -227,10 +236,29 @@ class FolderStateSynchronizer(
                 SafeLog.d(TAG, "Kept deleted folder ${folder.id}: it changed after the deletion")
                 continue
             }
+
+            survivorIn(folder.id, survivors, deletedIds, all)?.let { survivor ->
+                folderMerger.moveContents(folder.id, survivor)
+                SafeLog.d(TAG, "Moved the contents of merged folder ${folder.id} into $survivor")
+            }
             folderDao.delete(folder.id)
             changed++
         }
         return changed
+    }
+
+    private fun survivorIn(
+        folderId: String,
+        survivors: Map<String, String>,
+        deletedIds: Set<String>,
+        all: List<FolderEntity>
+    ): String? {
+        var current = survivors[folderId] ?: return null
+        repeat(MAX_DEPTH) {
+            if (current !in deletedIds && all.any { it.id == current }) return current
+            current = survivors[current] ?: return null
+        }
+        return null
     }
 
     private fun hasNewerDescendant(
@@ -257,6 +285,7 @@ class FolderStateSynchronizer(
         hidden = isHidden,
         archived = isArchived,
         favorite = isFavorite,
+        icon = icon,
         trashedAt = trashedAt,
         preTrashParentId = preTrashParentId,
         createdAt = createdAt,
@@ -318,6 +347,7 @@ class FolderStateSynchronizer(
         private const val TAG = "FolderStateSync"
         private val MAGIC = byteArrayOf(0x54, 0x44, 0x46, 0x53) // "TDFS"
         private const val PAGE_SIZE = 100
+        private const val SQL_BATCH = 500
         private const val MAX_PAGES = 200
         private const val MAX_DEPTH = 64
         private const val EXTRA_PAGES = 1

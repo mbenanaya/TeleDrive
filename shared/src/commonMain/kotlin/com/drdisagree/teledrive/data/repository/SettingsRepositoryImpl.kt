@@ -9,6 +9,7 @@ import com.drdisagree.teledrive.core.telegram.TelegramCredentials
 import com.drdisagree.teledrive.data.local.preferences.PreferenceKeys
 import com.drdisagree.teledrive.domain.model.AppLanguage
 import com.drdisagree.teledrive.domain.model.FileSortField
+import com.drdisagree.teledrive.domain.model.ThemeColor
 import com.drdisagree.teledrive.domain.model.UserPreferences
 import com.drdisagree.teledrive.domain.repository.SettingsRepository
 import kotlinx.coroutines.flow.Flow
@@ -75,9 +76,13 @@ class SettingsRepositoryImpl(
                 ?: defaults.autoBackupEnabled,
             instantBackupEnabled = this[PreferenceKeys.INSTANT_BACKUP_ENABLED]
                 ?: defaults.instantBackupEnabled,
+            startWithComputer = this[PreferenceKeys.START_WITH_COMPUTER]
+                ?: defaults.startWithComputer,
             backupFolders = this[PreferenceKeys.BACKUP_FOLDERS] ?: defaults.backupFolders,
             backupWifiOnly = this[PreferenceKeys.BACKUP_WIFI_ONLY] ?: defaults.backupWifiOnly,
             downloadDirectory = this[PreferenceKeys.DOWNLOAD_DIRECTORY],
+            keepFolderStructure = this[PreferenceKeys.KEEP_FOLDER_STRUCTURE]
+                ?: defaults.keepFolderStructure,
             backupChargingOnly = this[PreferenceKeys.BACKUP_CHARGING_ONLY]
                 ?: defaults.backupChargingOnly,
             backupIntervalHours = this[PreferenceKeys.BACKUP_INTERVAL_HOURS]
@@ -103,7 +108,15 @@ class SettingsRepositoryImpl(
                 ?: defaults.keyBackupCreated,
             theme = enumOrDefault(this[PreferenceKeys.THEME], defaults.theme),
             language = AppLanguage.fromCode(this[PreferenceKeys.LANGUAGE]),
-            dynamicColor = this[PreferenceKeys.DYNAMIC_COLOR] ?: defaults.dynamicColor,
+            launcherIcon = enumOrDefault(this[PreferenceKeys.LAUNCHER_ICON], defaults.launcherIcon),
+            themeColor = this[PreferenceKeys.THEME_COLOR]
+                ?.let { runCatching { enumValueOf<ThemeColor>(it) }.getOrNull() }
+                ?: ThemeColor.BLUE.takeIf { this[PreferenceKeys.DYNAMIC_COLOR] == false },
+            themeStyle = enumOrDefault(this[PreferenceKeys.THEME_STYLE], defaults.themeStyle),
+            pureBlack = this[PreferenceKeys.PURE_BLACK] ?: defaults.pureBlack,
+            liquidGlass = this[PreferenceKeys.LIQUID_GLASS] ?: defaults.liquidGlass,
+            liquidGlassBatterySaver = this[PreferenceKeys.LIQUID_GLASS_BATTERY_SAVER]
+                ?: defaults.liquidGlassBatterySaver,
             viewMode = enumOrDefault(this[PreferenceKeys.VIEW_MODE], defaults.viewMode),
             galleryViewMode = enumOrDefault(
                 this[PreferenceKeys.GALLERY_VIEW_MODE],
@@ -148,8 +161,25 @@ class SettingsRepositoryImpl(
                 this[PreferenceKeys.GALLERY_SORT_DIRECTION],
                 defaults.gallerySortDirection
             ),
+            albumSortField = enumOrDefault(
+                this[PreferenceKeys.ALBUM_SORT_FIELD],
+                defaults.albumSortField
+            ),
+            albumSortDirection = enumOrDefault(
+                this[PreferenceKeys.ALBUM_SORT_DIRECTION],
+                defaults.albumSortDirection
+            ),
+            collectionSortField = enumOrDefault(
+                this[PreferenceKeys.COLLECTION_SORT_FIELD],
+                defaults.collectionSortField
+            ),
+            collectionSortDirection = enumOrDefault(
+                this[PreferenceKeys.COLLECTION_SORT_DIRECTION],
+                defaults.collectionSortDirection
+            ),
             backgroundPlayback = this[PreferenceKeys.BACKGROUND_PLAYBACK]
                 ?: defaults.backgroundPlayback,
+            resumePlayback = this[PreferenceKeys.RESUME_PLAYBACK] ?: defaults.resumePlayback,
             streamBeforeDownload = this[PreferenceKeys.STREAM_BEFORE_DOWNLOAD]
                 ?: defaults.streamBeforeDownload,
             preferredAudioLanguage = this[PreferenceKeys.PREFERRED_AUDIO_LANGUAGE]
@@ -176,10 +206,12 @@ class SettingsRepositoryImpl(
             ?: remove(PreferenceKeys.STORAGE_CHAT_ID)
         this[PreferenceKeys.AUTO_BACKUP_ENABLED] = prefs.autoBackupEnabled
         this[PreferenceKeys.INSTANT_BACKUP_ENABLED] = prefs.instantBackupEnabled
+        this[PreferenceKeys.START_WITH_COMPUTER] = prefs.startWithComputer
         this[PreferenceKeys.BACKUP_FOLDERS] = prefs.backupFolders
         this[PreferenceKeys.BACKUP_WIFI_ONLY] = prefs.backupWifiOnly
         prefs.downloadDirectory?.let { this[PreferenceKeys.DOWNLOAD_DIRECTORY] = it }
             ?: remove(PreferenceKeys.DOWNLOAD_DIRECTORY)
+        this[PreferenceKeys.KEEP_FOLDER_STRUCTURE] = prefs.keepFolderStructure
         this[PreferenceKeys.BACKUP_CHARGING_ONLY] = prefs.backupChargingOnly
         this[PreferenceKeys.BACKUP_INTERVAL_HOURS] = prefs.backupIntervalHours
         this[PreferenceKeys.BACKUP_MAX_FILE_SIZE_MB] = prefs.backupMaxFileSizeMb
@@ -195,7 +227,18 @@ class SettingsRepositoryImpl(
         this[PreferenceKeys.FOLDER_OWNERSHIP_REPAIRED] = prefs.folderOwnershipRepaired
         this[PreferenceKeys.THEME] = prefs.theme.name
         this[PreferenceKeys.LANGUAGE] = prefs.language.code
-        this[PreferenceKeys.DYNAMIC_COLOR] = prefs.dynamicColor
+        this[PreferenceKeys.LAUNCHER_ICON] = prefs.launcherIcon.name
+        val themeColor = prefs.themeColor
+        if (themeColor != null) {
+            this[PreferenceKeys.THEME_COLOR] = themeColor.name
+        } else {
+            remove(PreferenceKeys.THEME_COLOR)
+        }
+        remove(PreferenceKeys.DYNAMIC_COLOR)
+        this[PreferenceKeys.THEME_STYLE] = prefs.themeStyle.name
+        this[PreferenceKeys.PURE_BLACK] = prefs.pureBlack
+        this[PreferenceKeys.LIQUID_GLASS] = prefs.liquidGlass
+        this[PreferenceKeys.LIQUID_GLASS_BATTERY_SAVER] = prefs.liquidGlassBatterySaver
         this[PreferenceKeys.VIEW_MODE] = prefs.viewMode.name
         this[PreferenceKeys.GALLERY_VIEW_MODE] = prefs.galleryViewMode.name
         this[PreferenceKeys.GALLERY_GRID_SIZE] = prefs.galleryGridSize
@@ -217,7 +260,12 @@ class SettingsRepositoryImpl(
         this[PreferenceKeys.SORT_DIRECTION] = prefs.sortDirection.name
         this[PreferenceKeys.GALLERY_SORT_FIELD] = prefs.gallerySortField.name
         this[PreferenceKeys.GALLERY_SORT_DIRECTION] = prefs.gallerySortDirection.name
+        this[PreferenceKeys.ALBUM_SORT_FIELD] = prefs.albumSortField.name
+        this[PreferenceKeys.ALBUM_SORT_DIRECTION] = prefs.albumSortDirection.name
+        this[PreferenceKeys.COLLECTION_SORT_FIELD] = prefs.collectionSortField.name
+        this[PreferenceKeys.COLLECTION_SORT_DIRECTION] = prefs.collectionSortDirection.name
         this[PreferenceKeys.BACKGROUND_PLAYBACK] = prefs.backgroundPlayback
+        this[PreferenceKeys.RESUME_PLAYBACK] = prefs.resumePlayback
         this[PreferenceKeys.STREAM_BEFORE_DOWNLOAD] = prefs.streamBeforeDownload
         this[PreferenceKeys.PREFERRED_AUDIO_LANGUAGE] = prefs.preferredAudioLanguage
         this[PreferenceKeys.PREFERRED_SUBTITLE_LANGUAGE] = prefs.preferredSubtitleLanguage

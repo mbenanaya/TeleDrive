@@ -9,6 +9,18 @@ import com.drdisagree.teledrive.data.local.database.MIGRATION_13_14
 import com.drdisagree.teledrive.data.local.database.MIGRATION_14_15
 import com.drdisagree.teledrive.data.local.database.MIGRATION_15_16
 import com.drdisagree.teledrive.data.local.database.MIGRATION_16_17
+import com.drdisagree.teledrive.data.local.database.MIGRATION_17_18
+import com.drdisagree.teledrive.data.local.database.MIGRATION_18_19
+import com.drdisagree.teledrive.data.local.database.MIGRATION_19_20
+import com.drdisagree.teledrive.data.local.database.MIGRATION_20_21
+import com.drdisagree.teledrive.data.local.database.MIGRATION_21_22
+import com.drdisagree.teledrive.data.local.database.MIGRATION_22_23
+import com.drdisagree.teledrive.data.local.database.MIGRATION_23_24
+import com.drdisagree.teledrive.data.local.database.MIGRATION_24_25
+import com.drdisagree.teledrive.data.local.database.MIGRATION_25_26
+import com.drdisagree.teledrive.data.local.database.MIGRATION_26_27
+import com.drdisagree.teledrive.data.local.database.MIGRATION_27_28
+import com.drdisagree.teledrive.data.local.database.MIGRATION_28_29
 import com.drdisagree.teledrive.data.local.database.TeleDriveDatabase
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -54,7 +66,12 @@ class ReleaseUpgradeMigrationTest {
         val database = Room.databaseBuilder<TeleDriveDatabase>(name = file.absolutePath)
             .addMigrations(
                 MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15,
-                MIGRATION_15_16, MIGRATION_16_17
+                MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19,
+                MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23,
+                MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26,
+                MIGRATION_26_27,
+                MIGRATION_27_28,
+                MIGRATION_28_29
             )
             .setDriver(BundledSQLiteDriver())
             .setQueryCoroutineContext(Dispatchers.IO)
@@ -68,6 +85,10 @@ class ReleaseUpgradeMigrationTest {
                     .recordByPath("/storage/emulated/0/DCIM/Screenshots/a.jpg", 7)!!.fileId
             )
             assertEquals(1, database.transferDao().bySession("s1").size)
+            val drive = database.storageChannelDao().byId(7)!!
+            assertEquals("/storage/emulated/0/DCIM", drive.backupFolders)
+            assertEquals("", drive.pausedBackupFolders)
+            assertEquals("", drive.replacingBackupFolders)
         } finally {
             database.close()
             file.delete()

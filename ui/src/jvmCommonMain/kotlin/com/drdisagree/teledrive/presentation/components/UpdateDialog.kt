@@ -1,11 +1,11 @@
 package com.drdisagree.teledrive.presentation.components
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.unit.dp
+import com.drdisagree.teledrive.presentation.components.glass.GlassAlertDialog
 import com.drdisagree.teledrive.resources.Res
 import com.drdisagree.teledrive.resources.about_update_download
 import com.drdisagree.teledrive.resources.about_update_from
@@ -31,37 +32,47 @@ fun UpdateDialog(
     onDownload: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    AlertDialog(
+    GlassAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(Res.string.about_update_title, release.version)) },
         text = {
-            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                Text(
-                    text = stringResource(
-                        Res.string.about_update_from,
-                        currentVersion,
-                        release.version
-                    ),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (release.notes.isNotBlank()) {
-                    Spacer(Modifier.height(12.dp))
-                    MarkdownText(
-                        text = release.notes,
-                        onOpenUrl = onOpenUrl
-                    )
+            FocusRingHost {
+                Box {
+                    val notesScroll = rememberScrollState()
+                    Column(modifier = Modifier.verticalScroll(notesScroll)) {
+                        Text(
+                            text = stringResource(
+                                Res.string.about_update_from,
+                                currentVersion,
+                                release.version
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (release.notes.isNotBlank()) {
+                            Spacer(Modifier.height(12.dp))
+                            MarkdownText(
+                                text = release.notes,
+                                onOpenUrl = onOpenUrl
+                            )
+                        }
+                    }
+                    VerticalScrollbar(notesScroll)
                 }
             }
         },
         confirmButton = {
-            Button(onClick = onDownload, shapes = ButtonDefaults.shapes()) {
-                Text(stringResource(Res.string.about_update_download))
+            FocusRingHost {
+                Button(onClick = onDownload, shapes = ButtonDefaults.shapes()) {
+                    Text(stringResource(Res.string.about_update_download))
+                }
             }
         },
         dismissButton = {
-            OutlinedButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) {
-                Text(stringResource(Res.string.about_update_later))
+            FocusRingHost {
+                OutlinedButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) {
+                    Text(stringResource(Res.string.about_update_later))
+                }
             }
         }
     )

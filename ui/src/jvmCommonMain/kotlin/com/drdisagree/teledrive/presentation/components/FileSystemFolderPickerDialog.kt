@@ -28,7 +28,6 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.SystemUpdateAlt
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -54,6 +53,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.drdisagree.teledrive.presentation.components.glass.GlassAlertDialog
 import com.drdisagree.teledrive.resources.Res
 import com.drdisagree.teledrive.resources.common_cancel
 import com.drdisagree.teledrive.resources.common_create
@@ -122,7 +122,7 @@ fun FileSystemFolderPickerDialog(
         candidates.filter { it.isHome || File(it.path).exists() }
     }
 
-    AlertDialog(
+    GlassAlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.backspaceUp(parentPath?.let { path -> { currentPath = path } }),
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -131,11 +131,13 @@ fun FileSystemFolderPickerDialog(
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (parentPath != null) {
-                    IconButton(onClick = { currentPath = parentPath }) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(Res.string.common_one_level)
-                        )
+                    IconTooltip(label = stringResource(Res.string.common_one_level)) {
+                        IconButton(onClick = { currentPath = parentPath }) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = stringResource(Res.string.common_one_level)
+                            )
+                        }
                     }
                     Spacer(Modifier.width(4.dp))
                 }
@@ -144,215 +146,234 @@ fun FileSystemFolderPickerDialog(
                     modifier = Modifier.weight(1f)
                 )
                 if (createSubfolder != null && resultState is FolderListResult.Success) {
-                    IconButton(onClick = { naming = true }) {
-                        Icon(
-                            Icons.Filled.CreateNewFolder,
-                            contentDescription = stringResource(Res.string.files_new_folder)
-                        )
+                    IconTooltip(label = stringResource(Res.string.files_new_folder)) {
+                        IconButton(onClick = { naming = true }) {
+                            Icon(
+                                Icons.Filled.CreateNewFolder,
+                                contentDescription = stringResource(Res.string.files_new_folder)
+                            )
+                        }
                     }
                 }
             }
         },
         text = {
-            Column {
-                if (quickChips.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(bottom = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        quickChips.forEach { chip ->
-                            FilterChip(
-                                selected = currentPath == chip.path,
-                                onClick = { currentPath = chip.path },
-                                label = {
-                                    Text(
-                                        if (chip.isHome) stringResource(Res.string.picker_internal_storage)
-                                        else chip.label
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = if (chip.isHome) Icons.Filled.Home else if (chip.label == "Download") Icons.Filled.SystemUpdateAlt else Icons.Filled.Folder,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            )
-                        }
-                    }
-                }
-
-                Text(
-                    text = currentPath,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(bottom = 8.dp)
-                )
-
-                when (val res = resultState) {
-                    is FolderListResult.Unreadable -> {
-                        Column(modifier = Modifier.padding(vertical = 12.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    Icons.Filled.Lock,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                                Spacer(Modifier.width(12.dp))
-                                Text(
-                                    text = stringResource(Res.string.picker_folder_unreadable),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.error
-                                )
-                            }
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = stringResource(Res.string.picker_folder_unreadable_hint),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    is FolderListResult.Success -> {
-                        val subfolders = res.items
-                        if (subfolders.isEmpty() && !loading) {
-                            Text(
-                                text = stringResource(Res.string.common_no_subfolders),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(vertical = 16.dp)
-                            )
-                        } else {
-                            val listState = remember(currentPath) { LazyListState() }
-                            val keyboard = rememberKeyboardCollection(listState)
-                            Box(modifier = Modifier.heightIn(max = 260.dp)) {
-                                LazyColumn(
-                                    state = listState,
-                                    modifier = Modifier.keyboardCollection(keyboard, subfolders.size)
-                                ) {
-                                    itemsIndexed(subfolders, key = { _, it -> it.path }) { index, item ->
-                                        Row(
-                                            modifier = Modifier
-                                                .keyboardCollectionItem(keyboard, index)
-                                                .fillMaxWidth()
-                                                .clickable(role = Role.Button) {
-                                                    currentPath = item.path
-                                                }
-                                                .padding(vertical = 10.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Filled.Folder,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.primary
-                                            )
-                                            Spacer(Modifier.width(12.dp))
+            FocusRingHost {
+                Column {
+                    if (quickChips.isNotEmpty()) {
+                        Column {
+                            val chipsScroll = rememberScrollState()
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(chipsScroll)
+                                    .padding(bottom = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                quickChips.forEach { chip ->
+                                    FilterChip(
+                                        selected = currentPath == chip.path,
+                                        onClick = { currentPath = chip.path },
+                                        label = {
                                             Text(
-                                                text = item.name,
-                                                style = MaterialTheme.typography.bodyLarge,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                                                if (chip.isHome) stringResource(Res.string.picker_internal_storage)
+                                                else chip.label
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = if (chip.isHome) Icons.Filled.Home else if (chip.label == "Download") Icons.Filled.SystemUpdateAlt else Icons.Filled.Folder,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
                                             )
                                         }
-                                    }
+                                    )
                                 }
-                                ScrollEdgeFade(
-                                    visible = listState.canScrollBackward,
-                                    top = true,
-                                    modifier = Modifier.align(Alignment.TopCenter)
-                                )
-                                ScrollEdgeFade(
-                                    visible = listState.canScrollForward,
-                                    top = false,
-                                    modifier = Modifier.align(Alignment.BottomCenter)
+                            }
+                            HorizontalScrollbar(chipsScroll)
+                        }
+                    }
+
+                    Text(
+                        text = currentPath,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
+
+                    when (val res = resultState) {
+                        is FolderListResult.Unreadable -> {
+                            Column(modifier = Modifier.padding(vertical = 12.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        Icons.Filled.Lock,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                    Spacer(Modifier.width(12.dp))
+                                    Text(
+                                        text = stringResource(Res.string.picker_folder_unreadable),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    text = stringResource(Res.string.picker_folder_unreadable_hint),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
-                    }
-                }
 
-                if (onUseSaf != null) {
-                    Spacer(Modifier.height(8.dp))
-                    TextButton(
-                        onClick = onUseSaf,
-                        modifier = Modifier.align(Alignment.End)
-                    ) {
-                        Text(stringResource(Res.string.picker_use_saf))
+                        is FolderListResult.Success -> {
+                            val subfolders = res.items
+                            if (subfolders.isEmpty() && !loading) {
+                                Text(
+                                    text = stringResource(Res.string.common_no_subfolders),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(vertical = 16.dp)
+                                )
+                            } else {
+                                val listState = remember(currentPath) { LazyListState() }
+                                val keyboard = rememberKeyboardCollection(listState)
+                                Box(modifier = Modifier.heightIn(max = 260.dp)) {
+                                    LazyColumn(
+                                        state = listState,
+                                        modifier = Modifier.keyboardCollection(keyboard, subfolders.size)
+                                    ) {
+                                        itemsIndexed(subfolders, key = { _, it -> it.path }) { index, item ->
+                                            Row(
+                                                modifier = Modifier
+                                                    .keyboardCollectionItem(keyboard, index)
+                                                    .fillMaxWidth()
+                                                    .clickable(role = Role.Button) {
+                                                        currentPath = item.path
+                                                    }
+                                                    .padding(vertical = 10.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.Folder,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary
+                                                )
+                                                Spacer(Modifier.width(12.dp))
+                                                Text(
+                                                    text = item.name,
+                                                    style = MaterialTheme.typography.bodyLarge,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
+                                    VerticalScrollbar(listState)
+                                    ScrollEdgeFade(
+                                        visible = listState.canScrollBackward,
+                                        top = true,
+                                        modifier = Modifier.align(Alignment.TopCenter)
+                                    )
+                                    ScrollEdgeFade(
+                                        visible = listState.canScrollForward,
+                                        top = false,
+                                        modifier = Modifier.align(Alignment.BottomCenter)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (onUseSaf != null) {
+                        Spacer(Modifier.height(8.dp))
+                        TextButton(
+                            onClick = onUseSaf,
+                            modifier = Modifier.align(Alignment.End)
+                        ) {
+                            Text(stringResource(Res.string.picker_use_saf))
+                        }
                     }
                 }
             }
         },
         confirmButton = {
-            Button(
-                onClick = { onConfirm(currentPath) },
-                enabled = resultState is FolderListResult.Success,
-                shapes = ButtonDefaults.shapes()
-            ) { Text(stringResource(Res.string.picker_select_this_folder)) }
+            FocusRingHost {
+                Button(
+                    onClick = { onConfirm(currentPath) },
+                    enabled = resultState is FolderListResult.Success,
+                    shapes = ButtonDefaults.shapes()
+                ) { Text(stringResource(Res.string.picker_select_this_folder)) }
+            }
         },
         dismissButton = {
-            OutlinedButton(
-                onClick = onDismiss,
-                shapes = ButtonDefaults.shapes()
-            ) { Text(stringResource(Res.string.common_cancel)) }
+            FocusRingHost {
+                OutlinedButton(
+                    onClick = onDismiss,
+                    shapes = ButtonDefaults.shapes()
+                ) { Text(stringResource(Res.string.common_cancel)) }
+            }
         }
     )
 
     if (naming && createSubfolder != null) {
         var name by remember { mutableStateOf("") }
         var createError by remember { mutableStateOf(false) }
-        AlertDialog(
+        GlassAlertDialog(
             onDismissRequest = { naming = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             titleContentColor = MaterialTheme.colorScheme.onSurface,
             textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             title = { Text(stringResource(Res.string.files_new_folder)) },
             text = {
-                Column {
-                    OutlinedTextField(
-                        value = name,
-                        onValueChange = {
-                            name = it
-                            createError = false
-                        },
-                        label = { Text(stringResource(Res.string.common_folder_name)) },
-                        isError = createError,
-                        supportingText = if (createError) {
-                            { Text(stringResource(Res.string.picker_folder_create_failed)) }
-                        } else null,
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                FocusRingHost {
+                    Column {
+                        OutlinedTextField(
+                            value = name,
+                            onValueChange = {
+                                name = it
+                                createError = false
+                            },
+                            label = { Text(stringResource(Res.string.common_folder_name)) },
+                            isError = createError,
+                            supportingText = if (createError) {
+                                { Text(stringResource(Res.string.picker_folder_create_failed)) }
+                            } else null,
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().dpadExit()
+                        )
+                    }
                 }
             },
             confirmButton = {
-                Button(
-                    onClick = {
-                        scope.launch {
-                            val ok = createSubfolder(currentPath, name.trim())
-                            if (ok) {
-                                resultState = listSubfolders(currentPath)
-                                naming = false
-                            } else {
-                                createError = true
+                FocusRingHost {
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                val ok = createSubfolder(currentPath, name.trim())
+                                if (ok) {
+                                    resultState = listSubfolders(currentPath)
+                                    naming = false
+                                } else {
+                                    createError = true
+                                }
                             }
-                        }
-                    },
-                    enabled = name.isNotBlank(),
-                    shapes = ButtonDefaults.shapes()
-                ) { Text(stringResource(Res.string.common_create)) }
+                        },
+                        enabled = name.isNotBlank(),
+                        shapes = ButtonDefaults.shapes()
+                    ) { Text(stringResource(Res.string.common_create)) }
+                }
             },
             dismissButton = {
-                OutlinedButton(
-                    onClick = { naming = false },
-                    shapes = ButtonDefaults.shapes()
-                ) { Text(stringResource(Res.string.common_cancel)) }
+                FocusRingHost {
+                    OutlinedButton(
+                        onClick = { naming = false },
+                        shapes = ButtonDefaults.shapes()
+                    ) { Text(stringResource(Res.string.common_cancel)) }
+                }
             }
         )
     }
