@@ -188,7 +188,7 @@ fun FolderPickerDialog(
                         onValueChange = { name = it },
                         label = { Text(stringResource(Res.string.common_folder_name)) },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth().dpadExit()
+                        modifier = Modifier.fillMaxWidth().dpadExit().autoFocus()
                     )
                 }
             },

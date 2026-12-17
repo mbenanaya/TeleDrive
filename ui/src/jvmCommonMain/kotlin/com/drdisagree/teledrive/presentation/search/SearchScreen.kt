@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.drdisagree.teledrive.presentation.common.AppBackHandler
 import com.drdisagree.teledrive.presentation.common.dateFor
+import com.drdisagree.teledrive.presentation.components.autoFocus
 import com.drdisagree.teledrive.presentation.components.CollectionShortcuts
 import com.drdisagree.teledrive.presentation.components.EmptyState
 import com.drdisagree.teledrive.presentation.components.FileInfoSheet
@@ -238,7 +239,7 @@ fun SearchScreen(
                                     } else {
                                         OutlinedTextFieldDefaults.colors()
                                     },
-                                    modifier = Modifier.fillMaxWidth().dpadExit(),
+                                    modifier = Modifier.fillMaxWidth().dpadExit().autoFocus(enabled = state.query.isEmpty()),
                                     trailingIcon = {
                                         if (state.query.isNotEmpty()) {
                                             IconTooltip(label = stringResource(Res.string.common_clear)) {

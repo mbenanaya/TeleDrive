@@ -38,7 +38,7 @@ fun RenameDialog(
                     onValueChange = { value = it },
                     singleLine = true,
                     label = { Text(stringResource(Res.string.common_name)) },
-                    modifier = Modifier.dpadExit()
+                    modifier = Modifier.dpadExit().autoFocus()
                 )
             }
         },

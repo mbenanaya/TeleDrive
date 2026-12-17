@@ -343,7 +343,7 @@ fun FileSystemFolderPickerDialog(
                                 { Text(stringResource(Res.string.picker_folder_create_failed)) }
                             } else null,
                             singleLine = true,
-                            modifier = Modifier.fillMaxWidth().dpadExit()
+                            modifier = Modifier.fillMaxWidth().dpadExit().autoFocus()
                         )
                     }
                 }
